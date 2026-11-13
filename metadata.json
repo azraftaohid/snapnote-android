@@ -1,0 +1,10 @@
+{
+  "name": "SnapNote Camera",
+  "description": "Instant camera and photo annotation studio that opens keyboard text overlays or freehand sketch tools immediately upon capture.",
+  "requestFramePermissions": [
+    "camera"
+  ],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

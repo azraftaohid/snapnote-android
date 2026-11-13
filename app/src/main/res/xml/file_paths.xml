@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <files-path name="annotated_snaps" path="snaps/" />
+    <cache-path name="shared_snaps" path="shared/" />
+</paths>
