@@ -97,6 +97,9 @@ fun SnapNoteAppRoot(
                     onFinishTextEditing = { viewModel.finishActiveTextEditing() },
                     onDeleteTextOverlay = { id -> viewModel.deleteTextOverlay(id) },
                     onMoveTextOverlay = { id, dx, dy -> viewModel.moveTextOverlay(id, dx, dy) },
+                    onScaleTextOverlay = { id, zoom -> viewModel.scaleTextOverlay(id, zoom) },
+                    onUpdateTextDragState = { id, overTrash -> viewModel.updateTextDragState(id, overTrash) },
+                    onCompleteTextDrag = { id -> viewModel.completeTextDrag(id) },
                     onSelectTextColor = { color -> viewModel.setTextColor(color) },
                     onSelectTextBgStyle = { bg -> viewModel.setTextBgStyle(bg) },
                     onSelectTextFont = { font -> viewModel.setTextFontOption(font) },
@@ -128,6 +131,7 @@ fun SnapNoteAppRoot(
     if (uiState.isRecentDrawerOpen) {
         RecentSnapsBottomSheet(
             savedSnaps = savedSnaps,
+            onLoadThumbnail = { filePath -> viewModel.loadThumbnail(filePath) },
             onDismiss = { viewModel.setRecentDrawerOpen(false) },
             onOpenInEditor = { item -> viewModel.loadSavedSnapIntoEditor(item) },
             onShareSnap = { item ->

@@ -2,9 +2,12 @@ package com.example.ui
 
 import android.content.Context
 import android.graphics.Bitmap
+import android.view.HapticFeedbackConstants
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.Canvas
@@ -12,6 +15,10 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
@@ -19,10 +26,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -31,7 +36,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
@@ -50,18 +54,16 @@ import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -91,7 +93,9 @@ import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -118,6 +122,7 @@ import com.example.data.SnapNoteSettings
 import com.example.data.TextBgStyle
 import com.example.data.TextFontOption
 import com.example.data.TextOverlayItem
+import com.example.ui.theme.CoralAlert
 import com.example.ui.theme.MintSuccess
 import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianElevated
@@ -126,6 +131,7 @@ import com.example.ui.theme.ShutterAmber
 import com.example.ui.theme.StudioCyan
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -143,6 +149,9 @@ fun AnnotationStudioScreen(
     onFinishTextEditing: () -> Unit,
     onDeleteTextOverlay: (String) -> Unit,
     onMoveTextOverlay: (String, Float, Float) -> Unit,
+    onScaleTextOverlay: (String, Float) -> Unit = { _, _ -> },
+    onUpdateTextDragState: (String?, Boolean) -> Unit = { _, _ -> },
+    onCompleteTextDrag: (String) -> Unit = {},
     onSelectTextColor: (Int) -> Unit,
     onSelectTextBgStyle: (TextBgStyle) -> Unit,
     onSelectTextFont: (TextFontOption) -> Unit,
@@ -184,6 +193,13 @@ fun AnnotationStudioScreen(
                 val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
                 imm?.showSoftInput(localView, InputMethodManager.SHOW_IMPLICIT)
             }
+        }
+    }
+
+    // Haptic feedback when dragging enters the trash drop zone
+    LaunchedEffect(uiState.isDraggingOverTrash) {
+        if (uiState.isDraggingOverTrash && settings.hapticFeedback) {
+            localView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         }
     }
 
@@ -256,6 +272,8 @@ fun AnnotationStudioScreen(
             val imageHeightDp = with(density) { imageHeightPx.toDp() }
             val screenScaleFactor = (min(imageWidthPx, imageHeightPx) / 390f).coerceAtLeast(0.25f)
             val scaleRatio = screenScaleFactor / density.density
+
+            val currentTextOverlays by rememberUpdatedState(uiState.textOverlays)
 
             // Exact Bitmap Coordinate Space Box
             Box(
@@ -345,15 +363,34 @@ fun AnnotationStudioScreen(
                     }
                 }
 
-                // 3. Direct On-Image Text Overlays (Centered at exact normalizedX, normalizedY of the image!)
+                // 3. Direct On-Image Text Overlays (Centered at exact normalizedX, normalizedY of the image, with Auto-Lift when editing low badges)
                 uiState.textOverlays.forEach { item ->
                     val isCurrentlyEditing = uiState.activeEditingTextId == item.id
+                    val isBeingDragged = uiState.draggingTextId == item.id
                     var badgeSize by remember(item.id) { mutableStateOf(IntSize.Zero) }
                     var actionRowSize by remember(item.id) { mutableStateOf(IntSize.Zero) }
 
+                    // Auto-lift text above keyboard when actively editing a badge placed in the lower half of the photo
+                    val targetNormalizedY = if (isCurrentlyEditing && !isBeingDragged && item.normalizedY > 0.54f) {
+                        0.32f
+                    } else {
+                        item.normalizedY
+                    }
+                    val effectiveNormalizedY by animateFloatAsState(
+                        targetValue = targetNormalizedY.coerceIn(0.02f, 0.98f),
+                        animationSpec = tween(durationMillis = if (isBeingDragged) 0 else 200),
+                        label = "text_badge_y_${item.id}"
+                    )
+
                     val centerXPx = item.normalizedX.coerceIn(0.02f, 0.98f) * imageWidthPx
-                    val centerYPx = item.normalizedY.coerceIn(0.02f, 0.98f) * imageHeightPx
+                    val centerYPx = effectiveNormalizedY * imageHeightPx
                     val maxBadgeWidthDp = with(density) { (imageWidthPx * 0.78f).toDp() }
+
+                    val dragScale by animateFloatAsState(
+                        targetValue = if (isBeingDragged && uiState.isDraggingOverTrash) 0.82f else 1f,
+                        animationSpec = tween(durationMillis = 150),
+                        label = "badge_drag_scale_${item.id}"
+                    )
 
                     // Text Badge Box (100% identical geometry during editing, after Done, and on Save)
                     Box(
@@ -365,14 +402,54 @@ fun AnnotationStudioScreen(
                                     y = (centerYPx - badgeSize.height / 2f).roundToInt()
                                 )
                             }
+                            .graphicsLayer(
+                                scaleX = dragScale,
+                                scaleY = dragScale,
+                                alpha = if (isBeingDragged && uiState.isDraggingOverTrash) 0.7f else 1f
+                            )
                             .widthIn(max = maxBadgeWidthDp)
                             .onSizeChanged { badgeSize = it }
-                            .pointerInput(item.id, isCurrentlyEditing, imageWidthPx, imageHeightPx) {
-                                detectDragGestures { change, dragAmount ->
-                                    change.consume()
-                                    val dx = dragAmount.x / imageWidthPx
-                                    val dy = dragAmount.y / imageHeightPx
-                                    onMoveTextOverlay(item.id, dx, dy)
+                            .pointerInput(item.id, imageWidthPx, imageHeightPx) {
+                                awaitEachGesture {
+                                    awaitFirstDown(requireUnconsumed = false)
+                                    var didTransform = false
+                                    var accumulatedMovePx = 0f
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val canceled = event.changes.any { it.isConsumed }
+                                        if (!canceled) {
+                                            val zoomChange = event.calculateZoom()
+                                            val panChange = event.calculatePan()
+                                            accumulatedMovePx += hypot(panChange.x, panChange.y)
+
+                                            if (zoomChange != 1f) {
+                                                didTransform = true
+                                                onScaleTextOverlay(item.id, zoomChange)
+                                            }
+                                            if (accumulatedMovePx > 4f && panChange != Offset.Zero) {
+                                                didTransform = true
+                                                val dx = panChange.x / imageWidthPx
+                                                val dy = panChange.y / imageHeightPx
+                                                onMoveTextOverlay(item.id, dx, dy)
+                                                val latest = currentTextOverlays.find { it.id == item.id } ?: item
+                                                val nextX = (latest.normalizedX + dx).coerceIn(0.02f, 0.98f)
+                                                val nextY = (latest.normalizedY + dy).coerceIn(0.02f, 0.98f)
+                                                val overTrash = nextY < 0.16f && nextX in 0.30f..0.70f
+                                                onUpdateTextDragState(item.id, overTrash)
+                                            }
+                                            if (didTransform) {
+                                                event.changes.forEach { change ->
+                                                    if (change.positionChanged()) {
+                                                        change.consume()
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+
+                                    if (didTransform) {
+                                        onCompleteTextDrag(item.id)
+                                    }
                                 }
                             }
                     ) {
@@ -399,7 +476,7 @@ fun AnnotationStudioScreen(
                     }
 
                     // Independent Floating Done / Delete Row positioned below the active badge without affecting badgeSize
-                    if (isCurrentlyEditing) {
+                    if (isCurrentlyEditing && !isBeingDragged) {
                         val gapPx = with(density) { 6.dp.toPx() }
                         Row(
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -468,10 +545,59 @@ fun AnnotationStudioScreen(
                         }
                     }
                 }
+
+                // 3b. Animated Drag-to-Trash Drop Zone at top-center of image box while dragging a text badge
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = uiState.draggingTextId != null,
+                    enter = fadeIn(tween(140)),
+                    exit = fadeOut(tween(140)),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 12.dp)
+                ) {
+                    val trashScale by animateFloatAsState(
+                        targetValue = if (uiState.isDraggingOverTrash) 1.15f else 1f,
+                        animationSpec = tween(140),
+                        label = "trash_zone_scale"
+                    )
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = if (uiState.isDraggingOverTrash) CoralAlert else Color(0xD9161922),
+                        border = androidx.compose.foundation.BorderStroke(
+                            width = 1.5.dp,
+                            color = if (uiState.isDraggingOverTrash) Color.White else CoralAlert.copy(alpha = 0.85f)
+                        ),
+                        modifier = Modifier
+                            .graphicsLayer(
+                                scaleX = trashScale,
+                                scaleY = trashScale
+                            )
+                            .testTag("drag_to_trash_zone")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.DeleteOutline,
+                                contentDescription = "Drop here to delete text",
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = if (uiState.isDraggingOverTrash) "Release to Delete" else "Drag Here to Delete",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                    }
+                }
             }
 
             // 4. Optional Floating Mode Hint Banner at Top of Captured Frame (hidden by default)
-            if (settings.showWorkflowHints) {
+            if (settings.showWorkflowHints && uiState.draggingTextId == null) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color(0xCC12151E),
@@ -502,9 +628,9 @@ fun AnnotationStudioScreen(
                         Text(
                             text = when {
                                 uiState.activeEditingTextId != null ->
-                                    "Typing directly on photo • Drag badge to reposition"
+                                    "Typing directly on photo • Drag or pinch badge"
                                 uiState.activeTool == ActiveAnnotationTool.TEXT ->
-                                    "Tap anywhere on photo to type text • Drag existing text"
+                                    "Tap anywhere on photo to type text • Drag or pinch text"
                                 uiState.activeTool == ActiveAnnotationTool.SKETCH ->
                                     "Draw freehand on photo • ${uiState.currentBrushType.label}"
                                 else ->
@@ -1029,7 +1155,7 @@ private fun StudioBottomToolDock(
                                 Slider(
                                     value = uiState.currentTextSizeSp,
                                     onValueChange = onChangeTextSize,
-                                    valueRange = 16f..44f,
+                                    valueRange = 14f..48f,
                                     colors = SliderDefaults.colors(
                                         thumbColor = ShutterAmber,
                                         activeTrackColor = ShutterAmber

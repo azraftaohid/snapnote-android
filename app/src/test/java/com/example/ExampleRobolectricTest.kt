@@ -8,7 +8,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.ActiveAnnotationTool
 import com.example.data.BrushType
 import com.example.data.NormalizedPoint
 import com.example.data.PostCaptureBehavior
@@ -42,8 +41,9 @@ class ExampleRobolectricTest {
         val appName = context.getString(R.string.app_name)
         assertEquals("SnapNote Camera", appName)
 
-        // 1. Shutter button is displayed on Camera Viewfinder
+        // 1. Shutter button and 1x/2x Zoom Pill are displayed on Camera Viewfinder
         composeTestRule.onNodeWithTag("capture_shutter_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("zoom_toggle_pill").assertIsDisplayed()
 
         // 2. Tap Shutter -> Immediately transitions to Captured Frame & opens On-Image Text Input
         composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
@@ -64,7 +64,7 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun repository_rendersAnnotationsAndUpdatesPostCaptureSettings() = runBlocking {
+    fun repository_nonDestructiveSave_and_thumbnailCache_workReliability() = runBlocking {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val repo = SnapNoteRepository.getInstance(context)
 
@@ -73,29 +73,43 @@ class ExampleRobolectricTest {
         assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, updated.postCaptureBehavior)
 
         val base = Bitmap.createBitmap(400, 500, Bitmap.Config.ARGB_8888)
-        val rendered = repo.renderAnnotatedBitmap(
+        val strokes = listOf(
+            SketchStroke(
+                id = "s1",
+                points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
+                colorArgb = 0xFFFF8A2B.toInt(),
+                strokeWidthDp = 6f,
+                brushType = BrushType.ARROW_CALLOUT
+            )
+        )
+        val texts = listOf(
+            TextOverlayItem(
+                id = "t1",
+                text = "Annotated Frame",
+                normalizedX = 0.5f,
+                normalizedY = 0.5f
+            )
+        )
+
+        val savedItem = repo.renderAndSaveSnap(
             baseBitmap = base,
-            strokes = listOf(
-                SketchStroke(
-                    id = "s1",
-                    points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
-                    colorArgb = 0xFFFF8A2B.toInt(),
-                    strokeWidthDp = 6f,
-                    brushType = BrushType.ARROW_CALLOUT
-                )
-            ),
-            textOverlays = listOf(
-                TextOverlayItem(
-                    id = "t1",
-                    text = "Annotated Frame",
-                    normalizedX = 0.5f,
-                    normalizedY = 0.5f
-                )
-            ),
+            strokes = strokes,
+            textOverlays = texts,
             stampTimestamp = true
         )
-        assertNotNull(rendered)
-        assertTrue(rendered.width == 400 && rendered.height == 500)
+        assertNotNull(savedItem)
+        assertTrue(savedItem.baseFilePath.isNotBlank())
+        assertEquals(1, savedItem.textOverlays.size)
+        assertEquals("Annotated Frame", savedItem.textOverlays.first().text)
+        assertEquals(1, savedItem.strokes.size)
+
+        val loadedBase = repo.loadBaseBitmapForSnap(savedItem)
+        assertNotNull(loadedBase)
+        assertEquals(400, loadedBase?.width)
+        assertEquals(500, loadedBase?.height)
+
+        val cachedThumb = repo.getThumbnailBitmap(savedItem.filePath)
+        assertNotNull(cachedThumb)
 
         // Reset back to default INSTANT_TEXT
         repo.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)

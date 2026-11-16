@@ -8,16 +8,20 @@ import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.media.ExifInterface
+import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.LruCache
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import androidx.datastore.core.DataStore
@@ -40,12 +44,17 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -55,6 +64,16 @@ private val Context.snapNoteDataStore: DataStore<Preferences> by preferencesData
 )
 
 class SnapNoteRepository private constructor(private val appContext: Context) {
+
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val indexMutex = Mutex()
+
+    // In-memory LRU cache for thumbnails (allocated ~16MB max)
+    private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int {
+            return (value.allocationByteCount / 1024).coerceAtLeast(1)
+        }
+    }
 
     private object Keys {
         val POST_CAPTURE_BEHAVIOR = stringPreferencesKey("post_capture_behavior")
@@ -108,7 +127,9 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         get() = File(appContext.filesDir, "snaps_index.json")
 
     init {
-        loadSavedSnapsFromDisk()
+        ioScope.launch {
+            loadSavedSnapsFromDisk()
+        }
     }
 
     suspend fun updatePostCaptureBehavior(behavior: PostCaptureBehavior) {
@@ -168,25 +189,151 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
     }
 
     fun loadStudioSampleBitmap(): Bitmap {
+        val opts = BitmapFactory.Options().apply {
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
         val decoded = BitmapFactory.decodeResource(
             appContext.resources,
-            R.drawable.img_sample_capture_1794580775339
+            R.drawable.img_sample_capture_1794580775339,
+            opts
         )
         if (decoded != null) {
             return decoded
         }
-        // Fallback synthetic canvas if needed
         val fallback = Bitmap.createBitmap(1080, 1440, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(fallback)
         canvas.drawColor(Color.parseColor("#1B202B"))
         return fallback
     }
 
+    /**
+     * Decodes a gallery image URI safely on Dispatchers.IO using two-pass inSampleSize bounds
+     * and applies EXIF orientation rotation/flip matrices.
+     */
+    suspend fun decodeUriWithExifAndSampling(
+        uri: Uri,
+        maxDimension: Int = 2048
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        runCatching {
+            val resolver = appContext.contentResolver
+
+            // Pass 1: Read image bounds only
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val rawW = boundsOpts.outWidth
+            val rawH = boundsOpts.outHeight
+            if (rawW <= 0 || rawH <= 0) return@runCatching null
+
+            var sampleSize = 1
+            while ((rawW / sampleSize) > maxDimension || (rawH / sampleSize) > maxDimension) {
+                sampleSize *= 2
+            }
+
+            // Pass 2: Decode with calculated inSampleSize
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = resolver.openInputStream(uri)?.use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@runCatching null
+
+            // Pass 3: Read EXIF orientation and transform if needed
+            val orientation = resolver.openInputStream(uri)?.use { stream ->
+                ExifInterface(stream).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL
+                )
+            } ?: ExifInterface.ORIENTATION_NORMAL
+
+            applyExifOrientation(decoded, orientation)
+        }.getOrNull()
+    }
+
+    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
+        val matrix = Matrix()
+        when (orientation) {
+            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
+            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
+            ExifInterface.ORIENTATION_TRANSPOSE -> {
+                matrix.postRotate(90f)
+                matrix.preScale(-1f, 1f)
+            }
+            ExifInterface.ORIENTATION_TRANSVERSE -> {
+                matrix.postRotate(270f)
+                matrix.preScale(-1f, 1f)
+            }
+            else -> return bitmap
+        }
+        return runCatching {
+            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
+        }.getOrDefault(bitmap)
+    }
+
+    /**
+     * Loads a downsampled thumbnail from the LruCache or decodes it on Dispatchers.IO.
+     */
+    suspend fun getThumbnailBitmap(
+        filePath: String,
+        maxDimension: Int = 256
+    ): Bitmap? = withContext(Dispatchers.IO) {
+        if (filePath.isBlank()) return@withContext null
+        synchronized(thumbnailCache) {
+            thumbnailCache.get(filePath)?.let { return@withContext it }
+        }
+        val file = File(filePath)
+        if (!file.exists()) return@withContext null
+
+        runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(filePath, boundsOpts)
+            var sampleSize = 1
+            while ((boundsOpts.outWidth / sampleSize) > maxDimension ||
+                (boundsOpts.outHeight / sampleSize) > maxDimension
+            ) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize.coerceAtLeast(1)
+                inPreferredConfig = Bitmap.Config.RGB_565
+            }
+            BitmapFactory.decodeFile(filePath, decodeOpts)?.also { bmp ->
+                synchronized(thumbnailCache) {
+                    thumbnailCache.put(filePath, bmp)
+                }
+            }
+        }.getOrNull()
+    }
+
+    /**
+     * Loads the clean unannotated base bitmap for non-destructive re-editing, falling back
+     * to the rendered file path if a legacy snap has no separate base file.
+     */
+    suspend fun loadBaseBitmapForSnap(item: SavedSnapItem): Bitmap? = withContext(Dispatchers.IO) {
+        val candidatePath = if (item.baseFilePath.isNotBlank() && File(item.baseFilePath).exists()) {
+            item.baseFilePath
+        } else {
+            item.filePath
+        }
+        runCatching {
+            val opts = BitmapFactory.Options().apply {
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            BitmapFactory.decodeFile(candidatePath, opts)
+        }.getOrNull()
+    }
+
     suspend fun renderAndSaveSnap(
         baseBitmap: Bitmap,
         strokes: List<SketchStroke>,
         textOverlays: List<TextOverlayItem>,
-        stampTimestamp: Boolean
+        stampTimestamp: Boolean,
+        existingSnapId: String? = null
     ): SavedSnapItem = withContext(Dispatchers.IO) {
         val rendered = renderAnnotatedBitmap(
             baseBitmap = baseBitmap,
@@ -195,22 +342,48 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
             stampTimestamp = stampTimestamp
         )
 
-        val snapId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
-        val fileName = "snapnote_${now}.jpg"
-        val destFile = File(snapsDir, fileName)
+        val snapId = existingSnapId ?: UUID.randomUUID().toString()
+
+        // 1. Save rendered composite JPEG
+        val renderedFileName = "snapnote_${now}.jpg"
+        val destFile = File(snapsDir, renderedFileName)
         FileOutputStream(destFile).use { out ->
             rendered.compress(Bitmap.CompressFormat.JPEG, 94, out)
         }
 
-        // Also export a copy to MediaStore Pictures/SnapNote so it is accessible in device gallery
-        runCatching {
-            saveToMediaStore(rendered, fileName)
+        // 2. Save clean unannotated base frame for non-destructive re-editing
+        val existingItem = existingSnapId?.let { id -> _savedSnaps.value.find { it.id == id } }
+        val baseDestFile = if (existingItem != null &&
+            existingItem.baseFilePath.isNotBlank() &&
+            File(existingItem.baseFilePath).exists()
+        ) {
+            File(existingItem.baseFilePath)
+        } else {
+            val baseFileName = "snapnote_base_${now}.jpg"
+            File(snapsDir, baseFileName).also { file ->
+                FileOutputStream(file).use { out ->
+                    baseBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+                }
+            }
         }
 
-        val nonEmptyTexts = textOverlays.map { it.text.trim() }.filter { it.isNotEmpty() }
+        // Remove outdated rendered file if updating an existing snap
+        if (existingItem != null && existingItem.filePath != destFile.absolutePath) {
+            synchronized(thumbnailCache) {
+                thumbnailCache.remove(existingItem.filePath)
+            }
+            runCatching { File(existingItem.filePath).delete() }
+        }
+
+        // Export a copy to MediaStore Pictures/SnapNote so it is accessible in device gallery
+        runCatching {
+            saveToMediaStore(rendered, renderedFileName)
+        }
+
+        val nonEmptyTexts = textOverlays.filter { it.text.isNotBlank() }
         val summary = when {
-            nonEmptyTexts.isNotEmpty() -> nonEmptyTexts.joinToString(" • ")
+            nonEmptyTexts.isNotEmpty() -> nonEmptyTexts.joinToString(" • ") { it.text.trim() }
             strokes.isNotEmpty() -> "Freehand sketch (${strokes.size} stroke${if (strokes.size == 1) "" else "s"})"
             else -> "Captured frame"
         }
@@ -218,15 +391,19 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         val item = SavedSnapItem(
             id = snapId,
             filePath = destFile.absolutePath,
+            baseFilePath = baseDestFile.absolutePath,
             createdAtMillis = now,
             primaryCaption = summary,
             textLayerCount = nonEmptyTexts.size,
             strokeCount = strokes.size,
             width = rendered.width,
-            height = rendered.height
+            height = rendered.height,
+            textOverlays = nonEmptyTexts,
+            strokes = strokes
         )
 
-        val updated = listOf(item) + _savedSnaps.value
+        val filtered = _savedSnaps.value.filterNot { it.id == snapId }
+        val updated = listOf(item) + filtered
         _savedSnaps.value = updated
         persistSnapsIndex(updated)
         item
@@ -234,10 +411,18 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
 
     fun deleteSavedSnap(snapId: String) {
         val target = _savedSnaps.value.find { it.id == snapId } ?: return
-        runCatching { File(target.filePath).delete() }
         val updated = _savedSnaps.value.filterNot { it.id == snapId }
         _savedSnaps.value = updated
-        persistSnapsIndex(updated)
+        ioScope.launch {
+            synchronized(thumbnailCache) {
+                thumbnailCache.remove(target.filePath)
+            }
+            runCatching { File(target.filePath).delete() }
+            if (target.baseFilePath.isNotBlank()) {
+                runCatching { File(target.baseFilePath).delete() }
+            }
+            persistSnapsIndex(updated)
+        }
     }
 
     fun createShareIntent(snapItem: SavedSnapItem): Intent? {
@@ -559,55 +744,162 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         }
     }
 
-    private fun loadSavedSnapsFromDisk() {
-        if (!indexFile.exists()) {
-            _savedSnaps.value = emptyList()
-            return
-        }
-        runCatching {
-            val raw = indexFile.readText()
-            val arr = JSONArray(raw)
-            val loaded = mutableListOf<SavedSnapItem>()
-            for (i in 0 until arr.length()) {
-                val obj = arr.getJSONObject(i)
-                val path = obj.getString("filePath")
-                if (File(path).exists()) {
-                    loaded.add(
-                        SavedSnapItem(
-                            id = obj.getString("id"),
-                            filePath = path,
-                            createdAtMillis = obj.getLong("createdAtMillis"),
-                            primaryCaption = obj.getString("primaryCaption"),
-                            textLayerCount = obj.optInt("textLayerCount", 0),
-                            strokeCount = obj.optInt("strokeCount", 0),
-                            width = obj.optInt("width", 1080),
-                            height = obj.optInt("height", 1440)
-                        )
-                    )
-                }
+    private suspend fun loadSavedSnapsFromDisk() = withContext(Dispatchers.IO) {
+        indexMutex.withLock {
+            if (!indexFile.exists()) {
+                _savedSnaps.value = emptyList()
+                return@withLock
             }
-            _savedSnaps.value = loaded
+            runCatching {
+                val raw = indexFile.readText()
+                val arr = JSONArray(raw)
+                val loaded = mutableListOf<SavedSnapItem>()
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    val path = obj.getString("filePath")
+                    if (File(path).exists()) {
+                        val texts = parseTextOverlaysJson(obj.optJSONArray("textOverlays"))
+                        val strokes = parseStrokesJson(obj.optJSONArray("strokes"))
+                        loaded.add(
+                            SavedSnapItem(
+                                id = obj.getString("id"),
+                                filePath = path,
+                                baseFilePath = obj.optString("baseFilePath", ""),
+                                createdAtMillis = obj.getLong("createdAtMillis"),
+                                primaryCaption = obj.getString("primaryCaption"),
+                                textLayerCount = obj.optInt("textLayerCount", texts.size),
+                                strokeCount = obj.optInt("strokeCount", strokes.size),
+                                width = obj.optInt("width", 1080),
+                                height = obj.optInt("height", 1440),
+                                textOverlays = texts,
+                                strokes = strokes
+                            )
+                        )
+                    }
+                }
+                _savedSnaps.value = loaded
+            }
         }
     }
 
-    private fun persistSnapsIndex(items: List<SavedSnapItem>) {
-        runCatching {
-            val arr = JSONArray()
-            for (item in items) {
-                val obj = JSONObject().apply {
-                    put("id", item.id)
-                    put("filePath", item.filePath)
-                    put("createdAtMillis", item.createdAtMillis)
-                    put("primaryCaption", item.primaryCaption)
-                    put("textLayerCount", item.textLayerCount)
-                    put("strokeCount", item.strokeCount)
-                    put("width", item.width)
-                    put("height", item.height)
+    private suspend fun persistSnapsIndex(items: List<SavedSnapItem>) = withContext(Dispatchers.IO) {
+        indexMutex.withLock {
+            runCatching {
+                val arr = JSONArray()
+                for (item in items) {
+                    val textsArr = JSONArray()
+                    for (t in item.textOverlays) {
+                        textsArr.put(
+                            JSONObject().apply {
+                                put("id", t.id)
+                                put("text", t.text)
+                                put("normalizedX", t.normalizedX.toDouble())
+                                put("normalizedY", t.normalizedY.toDouble())
+                                put("colorArgb", t.colorArgb)
+                                put("fontSizeSp", t.fontSizeSp.toDouble())
+                                put("bgStyle", t.bgStyle.name)
+                                put("fontOption", t.fontOption.name)
+                            }
+                        )
+                    }
+                    val strokesArr = JSONArray()
+                    for (s in item.strokes) {
+                        val ptsArr = JSONArray()
+                        for (pt in s.points) {
+                            ptsArr.put(
+                                JSONObject().apply {
+                                    put("x", pt.x.toDouble())
+                                    put("y", pt.y.toDouble())
+                                }
+                            )
+                        }
+                        strokesArr.put(
+                            JSONObject().apply {
+                                put("id", s.id)
+                                put("colorArgb", s.colorArgb)
+                                put("strokeWidthDp", s.strokeWidthDp.toDouble())
+                                put("brushType", s.brushType.name)
+                                put("points", ptsArr)
+                            }
+                        )
+                    }
+
+                    val obj = JSONObject().apply {
+                        put("id", item.id)
+                        put("filePath", item.filePath)
+                        put("baseFilePath", item.baseFilePath)
+                        put("createdAtMillis", item.createdAtMillis)
+                        put("primaryCaption", item.primaryCaption)
+                        put("textLayerCount", item.textLayerCount)
+                        put("strokeCount", item.strokeCount)
+                        put("width", item.width)
+                        put("height", item.height)
+                        put("textOverlays", textsArr)
+                        put("strokes", strokesArr)
+                    }
+                    arr.put(obj)
                 }
-                arr.put(obj)
+                indexFile.writeText(arr.toString())
             }
-            indexFile.writeText(arr.toString())
         }
+    }
+
+    private fun parseTextOverlaysJson(arr: JSONArray?): List<TextOverlayItem> {
+        if (arr == null) return emptyList()
+        val result = mutableListOf<TextOverlayItem>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            result.add(
+                TextOverlayItem(
+                    id = obj.optString("id", UUID.randomUUID().toString()),
+                    text = obj.optString("text", ""),
+                    normalizedX = obj.optDouble("normalizedX", 0.5).toFloat(),
+                    normalizedY = obj.optDouble("normalizedY", 0.42).toFloat(),
+                    colorArgb = obj.optInt("colorArgb", 0xFFFFFFFF.toInt()),
+                    fontSizeSp = obj.optDouble("fontSizeSp", 24.0).toFloat(),
+                    bgStyle = runCatching {
+                        TextBgStyle.valueOf(obj.optString("bgStyle"))
+                    }.getOrDefault(TextBgStyle.TRANSLUCENT_PILL),
+                    fontOption = runCatching {
+                        TextFontOption.valueOf(obj.optString("fontOption"))
+                    }.getOrDefault(TextFontOption.DISPLAY_GROTESK)
+                )
+            )
+        }
+        return result
+    }
+
+    private fun parseStrokesJson(arr: JSONArray?): List<SketchStroke> {
+        if (arr == null) return emptyList()
+        val result = mutableListOf<SketchStroke>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val ptsArr = obj.optJSONArray("points") ?: continue
+            val pts = mutableListOf<NormalizedPoint>()
+            for (j in 0 until ptsArr.length()) {
+                val ptObj = ptsArr.optJSONObject(j) ?: continue
+                pts.add(
+                    NormalizedPoint(
+                        x = ptObj.optDouble("x", 0.0).toFloat(),
+                        y = ptObj.optDouble("y", 0.0).toFloat()
+                    )
+                )
+            }
+            if (pts.isNotEmpty()) {
+                result.add(
+                    SketchStroke(
+                        id = obj.optString("id", UUID.randomUUID().toString()),
+                        points = pts,
+                        colorArgb = obj.optInt("colorArgb", 0xFFFF8A2B.toInt()),
+                        strokeWidthDp = obj.optDouble("strokeWidthDp", 6.0).toFloat(),
+                        brushType = runCatching {
+                            BrushType.valueOf(obj.optString("brushType"))
+                        }.getOrDefault(BrushType.INK_PEN)
+                    )
+                )
+            }
+        }
+        return result
     }
 
     companion object {

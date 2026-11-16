@@ -2,7 +2,6 @@ package com.example.ui
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -18,7 +17,6 @@ import com.example.data.TextBgStyle
 import com.example.data.TextFontOption
 import com.example.data.TextOverlayItem
 import java.util.UUID
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +24,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 enum class WorkspaceStage {
     CAMERA_VIEWFINDER,
@@ -41,9 +38,12 @@ data class EditorHistorySnapshot(
 data class EditorUiState(
     val stage: WorkspaceStage = WorkspaceStage.CAMERA_VIEWFINDER,
     val capturedBitmap: Bitmap? = null,
+    val editingSavedSnapId: String? = null,
     val activeTool: ActiveAnnotationTool = ActiveAnnotationTool.TEXT,
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val activeEditingTextId: String? = null,
+    val draggingTextId: String? = null,
+    val isDraggingOverTrash: Boolean = false,
     val keyboardRequestToken: Int = 0,
     val strokes: List<SketchStroke> = emptyList(),
     val undoStack: List<EditorHistorySnapshot> = emptyList(),
@@ -79,6 +79,10 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
 
     val studioSampleBitmap: Bitmap by lazy {
         repository.loadStudioSampleBitmap()
+    }
+
+    suspend fun loadThumbnail(filePath: String): Bitmap? {
+        return repository.getThumbnailBitmap(filePath)
     }
 
     fun onFrameCaptured(bitmap: Bitmap) {
@@ -122,9 +126,12 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 stage = WorkspaceStage.ANNOTATION_STUDIO,
                 capturedBitmap = bitmap,
+                editingSavedSnapId = null,
                 activeTool = initialTool,
                 textOverlays = initialTextList,
                 activeEditingTextId = initialEditingId,
+                draggingTextId = null,
+                isDraggingOverTrash = false,
                 keyboardRequestToken = if (behavior == PostCaptureBehavior.INSTANT_TEXT) nextKeyboardToken else state.keyboardRequestToken,
                 strokes = emptyList(),
                 undoStack = emptyList(),
@@ -147,13 +154,7 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
 
     fun importPhotoFromUri(uri: Uri) {
         viewModelScope.launch {
-            val decoded = withContext(Dispatchers.IO) {
-                runCatching {
-                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream)
-                    }
-                }.getOrNull()
-            }
+            val decoded = repository.decodeUriWithExifAndSampling(uri)
             if (decoded != null) {
                 onFrameCaptured(decoded)
             } else {
@@ -164,12 +165,41 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
 
     fun loadSavedSnapIntoEditor(item: SavedSnapItem) {
         viewModelScope.launch {
-            val bitmap = withContext(Dispatchers.IO) {
-                runCatching { BitmapFactory.decodeFile(item.filePath) }.getOrNull()
-            }
-            if (bitmap != null) {
-                _uiState.update { it.copy(isRecentDrawerOpen = false) }
-                onFrameCaptured(bitmap)
+            val baseBitmap = repository.loadBaseBitmapForSnap(item)
+            if (baseBitmap != null) {
+                val currentSettings = settingsState.value
+                val restoredTexts = item.textOverlays
+                val restoredStrokes = item.strokes
+                val initialTool = when {
+                    restoredTexts.isNotEmpty() -> ActiveAnnotationTool.TEXT
+                    restoredStrokes.isNotEmpty() -> ActiveAnnotationTool.SKETCH
+                    else -> ActiveAnnotationTool.TEXT
+                }
+                val lastText = restoredTexts.lastOrNull()
+                _uiState.update { state ->
+                    state.copy(
+                        isRecentDrawerOpen = false,
+                        stage = WorkspaceStage.ANNOTATION_STUDIO,
+                        capturedBitmap = baseBitmap,
+                        editingSavedSnapId = item.id,
+                        activeTool = initialTool,
+                        textOverlays = restoredTexts,
+                        activeEditingTextId = null,
+                        draggingTextId = null,
+                        isDraggingOverTrash = false,
+                        strokes = restoredStrokes,
+                        undoStack = emptyList(),
+                        redoStack = emptyList(),
+                        currentTextColorArgb = lastText?.colorArgb ?: currentSettings.defaultTextColorArgb,
+                        currentTextBgStyle = lastText?.bgStyle ?: currentSettings.defaultTextBgStyle,
+                        currentTextFont = lastText?.fontOption ?: currentSettings.defaultTextFont,
+                        currentTextSizeSp = lastText?.fontSizeSp ?: currentSettings.defaultTextSizeSp,
+                        currentBrushType = currentSettings.defaultBrushType,
+                        currentBrushColorArgb = currentSettings.defaultBrushColorArgb,
+                        currentBrushWidthDp = currentSettings.defaultBrushWidthDp,
+                        lastSavedMessage = null
+                    )
+                }
             }
         }
     }
@@ -179,6 +209,8 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 stage = WorkspaceStage.CAMERA_VIEWFINDER,
                 activeEditingTextId = null,
+                draggingTextId = null,
+                isDraggingOverTrash = false,
                 lastSavedMessage = null
             )
         }
@@ -187,7 +219,6 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
     fun selectTool(tool: ActiveAnnotationTool) {
         _uiState.update { state ->
             if (tool == ActiveAnnotationTool.TEXT) {
-                // If there is an existing text overlay, focus the last one; otherwise create a new one immediately
                 val existing = state.textOverlays
                 if (existing.isEmpty()) {
                     val newItem = TextOverlayItem(
@@ -220,7 +251,6 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             } else {
-                // Clean up empty text overlays when leaving text editing
                 val cleanedTexts = state.textOverlays.filter { it.text.isNotBlank() }
                 state.copy(
                     activeTool = tool,
@@ -319,6 +349,8 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
             state.copy(
                 textOverlays = remaining,
                 activeEditingTextId = if (state.activeEditingTextId == id) null else state.activeEditingTextId,
+                draggingTextId = if (state.draggingTextId == id) null else state.draggingTextId,
+                isDraggingOverTrash = false,
                 undoStack = state.undoStack + snapshot,
                 redoStack = emptyList()
             )
@@ -339,6 +371,57 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                     }
                 }
             )
+        }
+    }
+
+    fun scaleTextOverlay(id: String, zoomFactor: Float) {
+        if (zoomFactor == 1f) return
+        _uiState.update { state ->
+            var updatedSizeSp = state.currentTextSizeSp
+            val updatedList = state.textOverlays.map { item ->
+                if (item.id == id) {
+                    val newSize = (item.fontSizeSp * zoomFactor).coerceIn(14f, 48f)
+                    updatedSizeSp = newSize
+                    item.copy(fontSizeSp = newSize)
+                } else {
+                    item
+                }
+            }
+            state.copy(
+                textOverlays = updatedList,
+                currentTextSizeSp = updatedSizeSp
+            )
+        }
+    }
+
+    fun updateTextDragState(id: String?, isOverTrash: Boolean) {
+        _uiState.update { state ->
+            state.copy(
+                draggingTextId = id,
+                isDraggingOverTrash = isOverTrash
+            )
+        }
+    }
+
+    fun completeTextDrag(id: String) {
+        _uiState.update { state ->
+            if (state.draggingTextId == id && state.isDraggingOverTrash) {
+                val snapshot = EditorHistorySnapshot(state.strokes, state.textOverlays)
+                val remaining = state.textOverlays.filterNot { it.id == id }
+                state.copy(
+                    textOverlays = remaining,
+                    activeEditingTextId = if (state.activeEditingTextId == id) null else state.activeEditingTextId,
+                    draggingTextId = null,
+                    isDraggingOverTrash = false,
+                    undoStack = state.undoStack + snapshot,
+                    redoStack = emptyList()
+                )
+            } else {
+                state.copy(
+                    draggingTextId = null,
+                    isDraggingOverTrash = false
+                )
+            }
         }
     }
 
@@ -479,11 +562,13 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                 baseBitmap = baseBitmap,
                 strokes = state.strokes,
                 textOverlays = validTexts,
-                stampTimestamp = settingsState.value.autoStampTimestamp
+                stampTimestamp = settingsState.value.autoStampTimestamp,
+                existingSnapId = state.editingSavedSnapId
             )
             _uiState.update {
                 it.copy(
                     isSaving = false,
+                    editingSavedSnapId = savedItem.id,
                     lastSavedMessage = "Saved to Gallery & SnapNote Studio",
                     lastSavedSnap = savedItem
                 )

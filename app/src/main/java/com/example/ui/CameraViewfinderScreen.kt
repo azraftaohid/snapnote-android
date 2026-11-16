@@ -7,7 +7,9 @@ import android.view.HapticFeedbackConstants
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
+import androidx.camera.core.FocusMeteringAction
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
@@ -22,6 +24,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +35,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.safeDrawing
@@ -49,7 +53,6 @@ import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
-import androidx.compose.material.icons.filled.GridOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
@@ -61,7 +64,6 @@ import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -69,6 +71,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -81,12 +84,16 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -100,6 +107,8 @@ import com.example.ui.theme.ObsidianBackground
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ShutterAmber
 import com.example.ui.theme.StudioCyan
+import java.util.concurrent.TimeUnit
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -119,6 +128,7 @@ fun CameraViewfinderScreen(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val localView = LocalView.current
+    val density = LocalDensity.current
     val coroutineScope = rememberCoroutineScope()
 
     var hasCameraPermission by remember {
@@ -155,8 +165,31 @@ fun CameraViewfinderScreen(
 
     var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
     var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
+    var zoomRatio by remember { mutableFloatStateOf(1f) }
+    val animatedStudioZoom by animateFloatAsState(
+        targetValue = zoomRatio,
+        animationSpec = tween(durationMillis = 220),
+        label = "studio_zoom"
+    )
     var showShutterFlash by remember { mutableStateOf(false) }
     var cameraBindFailed by remember { mutableStateOf(false) }
+    var activeCamera by remember { mutableStateOf<Camera?>(null) }
+
+    // Tap-to-focus reticle state
+    var focusTapOffset by remember { mutableStateOf<Offset?>(null) }
+    var focusTriggerId by remember { mutableIntStateOf(0) }
+    val focusRingScale by animateFloatAsState(
+        targetValue = if (focusTapOffset != null) 0.68f else 1f,
+        animationSpec = tween(durationMillis = 240),
+        label = "focus_ring_scale"
+    )
+
+    LaunchedEffect(focusTriggerId) {
+        if (focusTapOffset != null) {
+            delay(880)
+            focusTapOffset = null
+        }
+    }
 
     val previewViewRef = remember { mutableStateOf<PreviewView?>(null) }
 
@@ -177,15 +210,52 @@ fun CameraViewfinderScreen(
         val capturedFrame = if (liveBitmap != null && liveBitmap.width > 16 && liveBitmap.height > 16) {
             liveBitmap
         } else {
-            studioSampleBitmap.copy(Bitmap.Config.ARGB_8888, false)
+            if (zoomRatio > 1.05f) {
+                val srcW = studioSampleBitmap.width
+                val srcH = studioSampleBitmap.height
+                val cropW = (srcW / zoomRatio).roundToInt().coerceIn(64, srcW)
+                val cropH = (srcH / zoomRatio).roundToInt().coerceIn(64, srcH)
+                val startX = ((srcW - cropW) / 2).coerceAtLeast(0)
+                val startY = ((srcH - cropH) / 2).coerceAtLeast(0)
+                runCatching {
+                    val cropped = Bitmap.createBitmap(studioSampleBitmap, startX, startY, cropW, cropH)
+                    Bitmap.createScaledBitmap(cropped, srcW, srcH, true)
+                }.getOrElse {
+                    studioSampleBitmap.copy(Bitmap.Config.ARGB_8888, false)
+                }
+            } else {
+                studioSampleBitmap.copy(Bitmap.Config.ARGB_8888, false)
+            }
         }
         onFrameCaptured(capturedFrame)
+    }
+
+    val onViewfinderTap: (Offset) -> Unit = { tapOffset ->
+        if (settings.hapticFeedback) {
+            localView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        focusTapOffset = tapOffset
+        focusTriggerId += 1
+        val previewView = previewViewRef.value
+        val camera = activeCamera
+        if (previewView != null && camera != null) {
+            runCatching {
+                val point = previewView.meteringPointFactory.createPoint(tapOffset.x, tapOffset.y)
+                val action = FocusMeteringAction.Builder(point, FocusMeteringAction.FLAG_AF or FocusMeteringAction.FLAG_AE)
+                    .setAutoCancelDuration(3, TimeUnit.SECONDS)
+                    .build()
+                camera.cameraControl.startFocusAndMetering(action)
+            }
+        }
     }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
+            .pointerInput(hasCameraPermission, useStudioBackdrop, cameraBindFailed) {
+                detectTapGestures(onTap = onViewfinderTap)
+            }
     ) {
         // 1. Live CameraX Viewfinder OR High-Res Studio Scene Backdrop
         if (hasCameraPermission && !useStudioBackdrop && !cameraBindFailed) {
@@ -224,19 +294,23 @@ fun CameraViewfinderScreen(
                             .build()
 
                         cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
+                        val boundCamera = cameraProvider.bindToLifecycle(
                             lifecycleOwner,
                             selector,
                             preview,
                             imageCapture
                         )
+                        activeCamera = boundCamera
+                        runCatching { boundCamera.cameraControl.setZoomRatio(zoomRatio) }
                         cameraBindFailed = false
                     }.onFailure {
+                        activeCamera = null
                         cameraBindFailed = true
                     }
                 }
                 cameraProviderFuture.addListener(listener, executor)
                 onDispose {
+                    activeCamera = null
                     runCatching {
                         if (cameraProviderFuture.isDone) {
                             cameraProviderFuture.get().unbindAll()
@@ -252,6 +326,10 @@ fun CameraViewfinderScreen(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = animatedStudioZoom,
+                        scaleY = animatedStudioZoom
+                    )
                     .testTag("studio_sample_viewfinder")
             )
         }
@@ -259,6 +337,34 @@ fun CameraViewfinderScreen(
         // 2. Architectural Composition Grid & Corner Reticles
         if (settings.showCompositionGrid) {
             CompositionGridOverlay(modifier = Modifier.fillMaxSize())
+        }
+
+        // 2b. Animated Tap-to-Focus Amber Reticle Ring
+        val currentFocusTap = focusTapOffset
+        if (currentFocusTap != null) {
+            val baseSizeDp = 64.dp
+            val ringSizePx = with(density) { (baseSizeDp * focusRingScale).toPx() }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset {
+                        IntOffset(
+                            x = (currentFocusTap.x - ringSizePx / 2f).roundToInt(),
+                            y = (currentFocusTap.y - ringSizePx / 2f).roundToInt()
+                        )
+                    }
+                    .size(baseSizeDp * focusRingScale)
+                    .border(2.dp, ShutterAmber, CircleShape)
+                    .testTag("focus_reticle_ring"),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(ShutterAmber)
+                )
+            }
         }
 
         // Subtle top and bottom vignette gradients for crisp HUD legibility
@@ -276,7 +382,7 @@ fun CameraViewfinderScreen(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(230.dp)
+                .height(250.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -434,7 +540,7 @@ fun CameraViewfinderScreen(
             }
         }
 
-        // 4. Bottom Shutter Deck
+        // 4. Bottom Shutter Deck + 1x/2x Zoom Pill
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -448,7 +554,7 @@ fun CameraViewfinderScreen(
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = Color(0xCC12151E),
-                    modifier = Modifier.padding(bottom = 18.dp)
+                    modifier = Modifier.padding(bottom = 12.dp)
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
@@ -477,6 +583,21 @@ fun CameraViewfinderScreen(
                     }
                 }
             }
+
+            // 1.0x / 2.0x Optical/Digital Zoom Pill
+            ZoomTogglePill(
+                currentZoom = zoomRatio,
+                onSelectZoom = { newZoom ->
+                    if (settings.hapticFeedback) {
+                        localView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    }
+                    zoomRatio = newZoom
+                    runCatching {
+                        activeCamera?.cameraControl?.setZoomRatio(newZoom)
+                    }
+                },
+                modifier = Modifier.padding(bottom = 14.dp)
+            )
 
             // Main Camera Controls Row: Import Photo | Shutter Button | Switch Lens / Recent Snaps
             Row(
@@ -593,11 +714,52 @@ fun CameraViewfinderScreen(
 }
 
 @Composable
+private fun ZoomTogglePill(
+    currentZoom: Float,
+    onSelectZoom: (Float) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = ObsidianSurface.copy(alpha = 0.88f),
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        modifier = modifier.testTag("zoom_toggle_pill")
+    ) {
+        Row(
+            modifier = Modifier.padding(4.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            val options = listOf(1f to "1.0x", 2f to "2.0x")
+            options.forEach { (zoomVal, label) ->
+                val isSelected = kotlin.math.abs(currentZoom - zoomVal) < 0.1f
+                Box(
+                    modifier = Modifier
+                        .width(46.dp)
+                        .height(28.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(if (isSelected) ShutterAmber else Color.Transparent)
+                        .clickable { onSelectZoom(zoomVal) }
+                        .testTag("zoom_option_${label.replace(".", "_")}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) Color(0xFF140B00) else Color.White.copy(alpha = 0.85f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun ShutterReleaseButton(
     postCaptureBehavior: PostCaptureBehavior,
     onClick: () -> Unit
 ) {
-    val scale by animateFloatAsState(targetValue = 1f, label = "shutter_scale")
     Box(
         modifier = Modifier
             .size(84.dp)
