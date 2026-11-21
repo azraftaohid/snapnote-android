@@ -11,6 +11,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.test.core.app.ApplicationProvider
+import com.example.data.CameraAspectRatio
 import com.example.data.PostCaptureBehavior
 import com.example.data.SnapNoteRepository
 import kotlinx.coroutines.flow.first
@@ -83,8 +84,12 @@ class SettingsRobolectricTest {
 
         // Modify a setting away from default
         composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").assertIsSelected()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").assertIsSelected()
+                true
+            }.getOrDefault(false)
+        }
 
         // Scroll to bottom Reset to Defaults button and open confirmation dialog
         val list = composeTestRule.onNodeWithTag("settings_list")
@@ -106,12 +111,50 @@ class SettingsRobolectricTest {
         composeTestRule.onNodeWithTag("reset_settings_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("confirm_reset_settings_button").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runBlocking {
+                repo().settingsFlow.first().postCaptureBehavior == PostCaptureBehavior.INSTANT_TEXT
+            }
+        }
 
         // Confirmation snackbar appears and setting returns to INSTANT_TEXT
         composeTestRule.onNodeWithText("Settings restored to defaults").assertIsDisplayed()
         runBlocking {
             assertEquals(PostCaptureBehavior.INSTANT_TEXT, repo().settingsFlow.first().postCaptureBehavior)
+        }
+    }
+
+    @Test
+    fun settings_aspectRatioSelector_persistsAndResetsTo4By3() {
+        composeTestRule.waitForIdle()
+
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("setting_aspect_ratio_ratio_16_9"))
+        composeTestRule.waitForIdle()
+
+        // Default is 4:3; selecting 16:9 persists to repository
+        composeTestRule.onNodeWithTag("setting_aspect_ratio_ratio_4_3").assertIsSelected()
+        composeTestRule.onNodeWithTag("setting_aspect_ratio_ratio_16_9").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("setting_aspect_ratio_ratio_16_9").assertIsSelected()
+                true
+            }.getOrDefault(false)
+        }
+        runBlocking {
+            assertEquals(CameraAspectRatio.RATIO_16_9, repo().settingsFlow.first().cameraAspectRatio)
+        }
+
+        // Reset to Defaults restores 4:3
+        list.performScrollToNode(hasTestTag("reset_settings_button"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reset_settings_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_reset_settings_button").performClick()
+        composeTestRule.waitForIdle()
+
+        runBlocking {
+            assertEquals(CameraAspectRatio.RATIO_4_3, repo().settingsFlow.first().cameraAspectRatio)
         }
     }
 }

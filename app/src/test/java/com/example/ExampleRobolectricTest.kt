@@ -2,7 +2,10 @@ package com.example
 
 import android.content.Context
 import android.graphics.Bitmap
+import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -14,6 +17,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.BrushType
+import com.example.data.CameraAspectRatio
 import com.example.data.NormalizedPoint
 import com.example.data.PostCaptureBehavior
 import com.example.data.SavedSnapItem
@@ -49,12 +53,14 @@ class ExampleRobolectricTest {
     fun setUp() = runBlocking {
         repo().clearAllSavedSnaps()
         repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+        repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
     }
 
     @After
     fun tearDown() = runBlocking {
         repo().clearAllSavedSnaps()
         repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+        repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
     }
 
     private fun seedSnap(caption: String): SavedSnapItem = runBlocking {
@@ -328,5 +334,123 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Brand New Top Capture").assertIsDisplayed()
+    }
+
+    @Test
+    fun cameraViewfinder_flashToggleCyclesOffOnAutoOff_andUpdatesAccessibilityState() {
+        val flashButton = composeTestRule.onNodeWithTag("toggle_flash_button")
+
+        // Initial state: Off and enabled on rear lens
+        flashButton.assertIsEnabled()
+        flashButton.assertContentDescriptionEquals("Flash off")
+
+        // Tap 1: Off -> On (shutter flash)
+        flashButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertContentDescriptionEquals("Flash on")
+        composeTestRule.onNodeWithText("FLASH: ON").assertIsDisplayed()
+
+        // Tap 2: On -> Auto
+        flashButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertContentDescriptionEquals("Flash auto")
+        composeTestRule.onNodeWithText("FLASH: AUTO").assertIsDisplayed()
+
+        // Tap 3: Auto -> Off
+        flashButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertContentDescriptionEquals("Flash off")
+        composeTestRule.onNodeWithText("FLASH: OFF").assertIsDisplayed()
+    }
+
+    @Test
+    fun cameraViewfinder_frontCameraDisablesFlash_andPreservesRearPreferenceOnFlipBack() {
+        val flashButton = composeTestRule.onNodeWithTag("toggle_flash_button")
+        val flipButton = composeTestRule.onNodeWithTag("switch_camera_lens_button")
+
+        // Set rear camera flash to Auto (Off -> On -> Auto)
+        flashButton.performClick()
+        flashButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertIsEnabled()
+        flashButton.assertContentDescriptionEquals("Flash auto")
+
+        // Flip to front camera (no LED flash unit) -> flash button disabled
+        flipButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertIsNotEnabled()
+        flashButton.assertContentDescriptionEquals("Flash unavailable on this camera")
+
+        // Flip back to rear camera -> flash button re-enabled and Auto preference preserved
+        flipButton.performClick()
+        composeTestRule.waitForIdle()
+        flashButton.assertIsEnabled()
+        flashButton.assertContentDescriptionEquals("Flash auto")
+    }
+
+    @Test
+    fun cameraViewfinder_aspectRatioToggleCyclesAllFourRatios_andCapturedOutputMatchesSelectedRatio() {
+        val ratioButton = composeTestRule.onNodeWithTag("toggle_aspect_ratio_button")
+
+        // Default is 4:3
+        ratioButton.assertIsDisplayed()
+        ratioButton.assertContentDescriptionEquals("Aspect ratio 4:3")
+
+        // Tap 1: 4:3 -> 16:9
+        ratioButton.performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                ratioButton.assertContentDescriptionEquals("Aspect ratio 16:9")
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onNodeWithText("RATIO: 16:9").assertIsDisplayed()
+
+        // Tap 2: 16:9 -> 1:1
+        ratioButton.performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                ratioButton.assertContentDescriptionEquals("Aspect ratio 1:1")
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onNodeWithText("RATIO: 1:1").assertIsDisplayed()
+
+        // Capture while 1:1 is active and save -> saved snap dimensions MUST be square (1:1)
+        composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("save_snap_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_confirmation_banner").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        val savedSquare = repo().savedSnaps.value.first()
+        val squareRatio = savedSquare.width.toFloat() / savedSquare.height.toFloat()
+        assertEquals(1f, squareRatio, 0.02f)
+
+        // Return to camera -> Tap 3: 1:1 -> Full, Tap 4: Full -> 4:3
+        composeTestRule.onNodeWithTag("retake_photo_button").performClick()
+        composeTestRule.waitForIdle()
+
+        ratioButton.performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                ratioButton.assertContentDescriptionEquals("Aspect ratio Full")
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onNodeWithText("RATIO: FULL").assertIsDisplayed()
+
+        ratioButton.performClick()
+        composeTestRule.waitUntil(timeoutMillis = 3_000) {
+            runCatching {
+                ratioButton.assertContentDescriptionEquals("Aspect ratio 4:3")
+                true
+            }.getOrDefault(false)
+        }
     }
 }

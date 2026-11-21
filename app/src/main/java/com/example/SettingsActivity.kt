@@ -84,6 +84,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.BrushType
+import com.example.data.CameraAspectRatio
 import com.example.data.PostCaptureBehavior
 import com.example.data.SnapNoteRepository
 import com.example.data.SnapNoteSettings
@@ -142,6 +143,9 @@ class SettingsActivity : ComponentActivity() {
                     onChangeDefaultBrushWidth = { width ->
                         scope.launch { repository.updateDefaultBrushWidth(width) }
                     },
+                    onSelectCameraAspectRatio = { ratio ->
+                        scope.launch { repository.updateCameraAspectRatio(ratio) }
+                    },
                     onToggleTimestamp = { enabled ->
                         scope.launch { repository.updateAutoStampTimestamp(enabled) }
                     },
@@ -176,6 +180,7 @@ fun SettingsScreen(
     onSelectDefaultBrushType: (BrushType) -> Unit,
     onSelectDefaultBrushColor: (Int) -> Unit,
     onChangeDefaultBrushWidth: (Float) -> Unit,
+    onSelectCameraAspectRatio: (CameraAspectRatio) -> Unit,
     onToggleTimestamp: (Boolean) -> Unit,
     onToggleGrid: (Boolean) -> Unit,
     onToggleHaptics: (Boolean) -> Unit,
@@ -461,6 +466,35 @@ fun SettingsScreen(
             // 4. Camera & Export
             item(key = "section_camera_export") {
                 SectionCard(title = stringResource(R.string.settings_section_camera_export)) {
+                    Text(
+                        text = stringResource(R.string.settings_aspect_ratio_label),
+                        style = MaterialTheme.typography.titleSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        CameraAspectRatio.entries.forEach { ratio ->
+                            val selected = settings.cameraAspectRatio == ratio
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSelectCameraAspectRatio(ratio) },
+                                label = { Text(ratio.label) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = ShutterAmber,
+                                    selectedLabelColor = Color(0xFF140C00)
+                                ),
+                                modifier = Modifier.testTag("setting_aspect_ratio_${ratio.name.lowercase()}")
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(14.dp))
+
                     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SettingSwitchRow(
                             icon = Icons.Default.Schedule,

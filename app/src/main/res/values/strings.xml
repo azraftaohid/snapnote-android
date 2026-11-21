@@ -20,6 +20,16 @@
     <string name="capture_photo">Capture Photo</string>
     <string name="switch_camera">Switch Camera Lens</string>
     <string name="toggle_flash">Toggle Flash</string>
+    <string name="flash_mode_off_cd">Flash off</string>
+    <string name="flash_mode_on_cd">Flash on</string>
+    <string name="flash_mode_auto_cd">Flash auto</string>
+    <string name="flash_unavailable_cd">Flash unavailable on this camera</string>
+    <string name="flash_status_off">FLASH: OFF</string>
+    <string name="flash_status_on">FLASH: ON</string>
+    <string name="flash_status_auto">FLASH: AUTO</string>
+    <string name="aspect_ratio_cd_format">Aspect ratio %1$s</string>
+    <string name="aspect_ratio_status_format">RATIO: %1$s</string>
+    <string name="settings_aspect_ratio_label">Aspect Ratio</string>
     <string name="toggle_grid">Toggle Composition Grid</string>
     <string name="open_settings">Open Settings</string>
     <string name="open_gallery_drawer">Recent Captures</string>

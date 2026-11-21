@@ -62,6 +62,43 @@ enum class BrushType(val label: String) {
     NEON_GLOW("Neon Glow")
 }
 
+enum class CameraAspectRatio(
+    val label: String,
+    val hudLabel: String,
+    val portraitWidthOverHeight: Float?
+) {
+    RATIO_4_3(label = "4:3", hudLabel = "4:3", portraitWidthOverHeight = 3f / 4f),
+    RATIO_16_9(label = "16:9", hudLabel = "16:9", portraitWidthOverHeight = 9f / 16f),
+    RATIO_1_1(label = "1:1", hudLabel = "1:1", portraitWidthOverHeight = 1f),
+    FULL(label = "Full", hudLabel = "FULL", portraitWidthOverHeight = null);
+
+    /**
+     * Computes the orientation-aware frame width/height ratio matching what is framed on screen.
+     */
+    fun targetWidthOverHeight(containerWidth: Float, containerHeight: Float): Float {
+        val safeW = containerWidth.coerceAtLeast(1f)
+        val safeH = containerHeight.coerceAtLeast(1f)
+        val basePortrait = portraitWidthOverHeight ?: return (safeW / safeH)
+        if (basePortrait == 1f) return 1f
+        val isLandscape = safeW > safeH
+        return if (isLandscape) 1f / basePortrait else basePortrait
+    }
+
+    /**
+     * Groups ratios into their optimal native CameraX hardware sensor bucket (4:3 vs 16:9)
+     * so switching between 4:3 <-> 1:1 or 16:9 <-> Full avoids unnecessary camera rebinds.
+     */
+    val usesWideSensorBucket: Boolean
+        get() = this == RATIO_16_9 || this == FULL
+
+    fun next(): CameraAspectRatio = when (this) {
+        RATIO_4_3 -> RATIO_16_9
+        RATIO_16_9 -> RATIO_1_1
+        RATIO_1_1 -> FULL
+        FULL -> RATIO_4_3
+    }
+}
+
 data class NormalizedPoint(
     val x: Float,
     val y: Float
@@ -96,6 +133,7 @@ data class SnapNoteSettings(
     val defaultBrushType: BrushType = BrushType.INK_PEN,
     val defaultBrushColorArgb: Int = 0xFFFF8A2B.toInt(),
     val defaultBrushWidthDp: Float = 6f,
+    val cameraAspectRatio: CameraAspectRatio = CameraAspectRatio.RATIO_4_3,
     val autoStampTimestamp: Boolean = true,
     val showCompositionGrid: Boolean = true,
     val hapticFeedback: Boolean = true,

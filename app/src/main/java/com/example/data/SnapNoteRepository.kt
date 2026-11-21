@@ -85,6 +85,7 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         val DEFAULT_BRUSH_TYPE = stringPreferencesKey("default_brush_type")
         val DEFAULT_BRUSH_COLOR = intPreferencesKey("default_brush_color")
         val DEFAULT_BRUSH_WIDTH = floatPreferencesKey("default_brush_width")
+        val CAMERA_ASPECT_RATIO = stringPreferencesKey("camera_aspect_ratio")
         val AUTO_STAMP_TIMESTAMP = booleanPreferencesKey("auto_stamp_timestamp")
         val SHOW_COMPOSITION_GRID = booleanPreferencesKey("show_composition_grid")
         val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
@@ -110,6 +111,9 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
             } ?: BrushType.INK_PEN,
             defaultBrushColorArgb = prefs[Keys.DEFAULT_BRUSH_COLOR] ?: 0xFFFF8A2B.toInt(),
             defaultBrushWidthDp = prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f,
+            cameraAspectRatio = prefs[Keys.CAMERA_ASPECT_RATIO]?.let {
+                runCatching { CameraAspectRatio.valueOf(it) }.getOrNull()
+            } ?: CameraAspectRatio.RATIO_4_3,
             autoStampTimestamp = prefs[Keys.AUTO_STAMP_TIMESTAMP] ?: true,
             showCompositionGrid = prefs[Keys.SHOW_COMPOSITION_GRID] ?: true,
             hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
@@ -169,6 +173,10 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
 
     suspend fun updateDefaultBrushWidth(widthDp: Float) {
         appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_BRUSH_WIDTH] = widthDp.coerceIn(2f, 24f) }
+    }
+
+    suspend fun updateCameraAspectRatio(ratio: CameraAspectRatio) {
+        appContext.snapNoteDataStore.edit { it[Keys.CAMERA_ASPECT_RATIO] = ratio.name }
     }
 
     suspend fun updateAutoStampTimestamp(enabled: Boolean) {

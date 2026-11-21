@@ -107,6 +107,7 @@ fun SnapNoteAppRoot(
                     hasRequestedCameraPermission = uiState.hasRequestedCameraPermission,
                     onToggleLens = { viewModel.toggleCameraLens() },
                     onCycleFlashMode = { viewModel.cycleFlashMode() },
+                    onCycleAspectRatio = { viewModel.cycleCameraAspectRatio() },
                     onSelectZoom = { zoom -> viewModel.setZoomRatio(zoom) },
                     onCameraPermissionRequested = { viewModel.markCameraPermissionRequested() },
                     onFrameCaptured = { bitmap ->

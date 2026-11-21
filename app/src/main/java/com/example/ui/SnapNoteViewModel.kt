@@ -758,6 +758,13 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun cycleCameraAspectRatio() {
+        val next = settingsState.value.cameraAspectRatio.next()
+        viewModelScope.launch {
+            repository.updateCameraAspectRatio(next)
+        }
+    }
+
     override fun onCleared() {
         super.onCleared()
         commitPendingDelete()
