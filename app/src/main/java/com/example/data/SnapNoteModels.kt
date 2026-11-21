@@ -14,17 +14,17 @@ enum class PostCaptureBehavior(
     INSTANT_TEXT(
         title = "Instant Text & Keyboard",
         shortBadge = "AUTO: TEXT",
-        description = "Immediately opens the on-photo text input overlay and raises the software keyboard after shutter click."
+        description = "Open text input and keyboard right after capture."
     ),
     FREEHAND_SKETCH(
         title = "Freehand Sketch Canvas",
         shortBadge = "AUTO: SKETCH",
-        description = "Immediately activates freehand drawing tools (Pen, Highlighter, Arrow, Neon) on the captured frame."
+        description = "Start drawing immediately on the captured photo."
     ),
     ASK_EVERY_TIME(
-        title = "Floating Mode Picker",
+        title = "Choose After Capture",
         shortBadge = "AUTO: PROMPT",
-        description = "Freezes the captured frame and shows a quick-action pill to pick Text, Sketch, or Instant Save."
+        description = "Choose Text or Sketch manually after capture."
     )
 }
 

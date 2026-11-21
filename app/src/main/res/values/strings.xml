@@ -1,11 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">SnapNote Camera</string>
-    <string name="settings_title">Capture &amp; Annotation Settings</string>
+    <string name="settings_title">Settings</string>
+    <string name="settings_section_after_capture">After Capture</string>
+    <string name="settings_section_text_defaults">Text Defaults</string>
+    <string name="settings_section_sketch_defaults">Sketch Defaults</string>
+    <string name="settings_section_camera_export">Camera &amp; Export</string>
+    <string name="reset_to_defaults">Reset to Defaults</string>
+    <string name="reset_settings_dialog_title">Reset all settings?</string>
+    <string name="reset_settings_dialog_message">Restore post-capture behavior, text defaults, brush defaults, and camera options to factory values.</string>
+    <string name="cancel_action">Cancel</string>
+    <string name="reset_confirm_action">Reset</string>
+    <string name="settings_restored_snackbar">Settings restored to defaults</string>
+    <string name="selected_color_cd">Selected color</string>
     <string name="camera_permission_title">Camera Access Required</string>
     <string name="camera_permission_rationale">SnapNote Camera needs camera access to capture photos and immediately launch your preferred annotation tool.</string>
     <string name="grant_camera_permission">Enable Camera</string>
-    <string name="use_studio_canvas">Use Studio Sample Photo</string>
     <string name="import_from_gallery">Import Photo</string>
     <string name="capture_photo">Capture Photo</string>
     <string name="switch_camera">Switch Camera Lens</string>
@@ -13,6 +23,12 @@
     <string name="toggle_grid">Toggle Composition Grid</string>
     <string name="open_settings">Open Settings</string>
     <string name="open_gallery_drawer">Recent Captures</string>
+    <string name="back_to_camera">Back to Camera</string>
+    <string name="share_photo_cd">Share photo</string>
+    <string name="delete_photo_cd">Delete photo</string>
+    <string name="snap_deleted_snackbar">Snap removed • Gallery copy kept</string>
+    <string name="undo_delete_action">UNDO</string>
+    <string name="error_open_snap_failed">Couldn\'t open this photo — the file may have been removed.</string>
     <string name="mode_instant_text">Instant Text</string>
     <string name="mode_freehand_sketch">Freehand Sketch</string>
     <string name="mode_ask_every_time">Choose After Capture</string>

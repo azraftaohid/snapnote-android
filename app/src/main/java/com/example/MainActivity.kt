@@ -3,21 +3,25 @@ package com.example
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.AnnotationStudioScreen
 import com.example.ui.CameraViewfinderScreen
-import com.example.ui.RecentSnapsBottomSheet
+import com.example.ui.RecentCapturesScreen
 import com.example.ui.SnapNoteViewModel
 import com.example.ui.WorkspaceStage
 import com.example.ui.theme.MyApplicationTheme
@@ -45,9 +49,41 @@ fun SnapNoteAppRoot(
     viewModel: SnapNoteViewModel = viewModel()
 ) {
     val context = LocalContext.current
+    val keyboardController = LocalSoftwareKeyboardController.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val settings by viewModel.settingsState.collectAsStateWithLifecycle()
     val savedSnaps by viewModel.savedSnaps.collectAsStateWithLifecycle()
+    val isSnapsLoaded by viewModel.isSnapsLoaded.collectAsStateWithLifecycle()
+
+    // Hoisted above Crossfade so returning from re-editing a saved snap preserves gallery scroll position
+    val recentCapturesListState = rememberLazyListState()
+
+    // Reset gallery scroll to top only after a newly captured or imported snap has been saved
+    LaunchedEffect(uiState.stage, uiState.pendingGalleryScrollToTop) {
+        if (uiState.stage == WorkspaceStage.RECENT_CAPTURES && uiState.pendingGalleryScrollToTop) {
+            recentCapturesListState.scrollToItem(0, 0)
+            viewModel.consumeGalleryScrollToTop()
+        }
+    }
+
+    // Centralized stage-guarded BackHandler prevents Crossfade transition overlap bugs
+    BackHandler(enabled = uiState.stage != WorkspaceStage.CAMERA_VIEWFINDER) {
+        when (uiState.stage) {
+            WorkspaceStage.RECENT_CAPTURES -> {
+                viewModel.closeRecentCaptures()
+            }
+            WorkspaceStage.ANNOTATION_STUDIO -> {
+                if (uiState.activeEditingTextId != null) {
+                    keyboardController?.hide()
+                    viewModel.finishActiveTextEditing()
+                } else {
+                    keyboardController?.hide()
+                    viewModel.returnFromAnnotationStudio()
+                }
+            }
+            WorkspaceStage.CAMERA_VIEWFINDER -> Unit
+        }
+    }
 
     val launchSettingsActivity = {
         val intent = Intent(context, SettingsActivity::class.java)
@@ -64,8 +100,15 @@ fun SnapNoteAppRoot(
                 CameraViewfinderScreen(
                     settings = settings,
                     studioSampleBitmap = viewModel.studioSampleBitmap,
-                    useStudioBackdrop = uiState.useStudioBackdropInViewfinder,
                     savedSnaps = savedSnaps,
+                    lensFacing = uiState.lensFacing,
+                    flashMode = uiState.flashMode,
+                    zoomRatio = uiState.zoomRatio,
+                    hasRequestedCameraPermission = uiState.hasRequestedCameraPermission,
+                    onToggleLens = { viewModel.toggleCameraLens() },
+                    onCycleFlashMode = { viewModel.cycleFlashMode() },
+                    onSelectZoom = { zoom -> viewModel.setZoomRatio(zoom) },
+                    onCameraPermissionRequested = { viewModel.markCameraPermissionRequested() },
                     onFrameCaptured = { bitmap ->
                         viewModel.onFrameCaptured(bitmap)
                     },
@@ -76,12 +119,37 @@ fun SnapNoteAppRoot(
                     onCyclePostCaptureMode = {
                         viewModel.cyclePostCaptureBehaviorQuickly()
                     },
-                    onToggleStudioBackdrop = {
-                        viewModel.toggleStudioBackdropInViewfinder()
-                    },
-                    onOpenRecentDrawer = {
-                        viewModel.setRecentDrawerOpen(true)
+                    onOpenRecentCaptures = {
+                        viewModel.openRecentCaptures()
                     }
+                )
+            }
+
+            WorkspaceStage.RECENT_CAPTURES -> {
+                RecentCapturesScreen(
+                    savedSnaps = savedSnaps,
+                    isSnapsLoaded = isSnapsLoaded,
+                    pendingDeleteSnap = uiState.pendingDeleteSnap,
+                    openingSnapId = uiState.openingSnapId,
+                    galleryErrorMessage = uiState.galleryErrorMessage,
+                    listState = recentCapturesListState,
+                    onGetCachedThumbnail = { filePath -> viewModel.getCachedThumbnail(filePath) },
+                    onLoadThumbnail = { filePath -> viewModel.loadThumbnail(filePath) },
+                    onNavigateBack = { viewModel.closeRecentCaptures() },
+                    onOpenInEditor = { item -> viewModel.loadSavedSnapIntoEditor(item) },
+                    onShareSnap = { item ->
+                        viewModel.shareExistingSnap(item) { shareIntent ->
+                            runCatching {
+                                context.startActivity(
+                                    Intent.createChooser(shareIntent, "Share Annotated Photo")
+                                )
+                            }
+                        }
+                    },
+                    onRequestDeleteSnap = { item -> viewModel.requestDeleteSnap(item) },
+                    onUndoDelete = { viewModel.undoPendingDelete() },
+                    onCommitDelete = { viewModel.commitPendingDelete() },
+                    onDismissGalleryError = { viewModel.dismissGalleryError() }
                 )
             }
 
@@ -126,24 +194,5 @@ fun SnapNoteAppRoot(
                 )
             }
         }
-    }
-
-    if (uiState.isRecentDrawerOpen) {
-        RecentSnapsBottomSheet(
-            savedSnaps = savedSnaps,
-            onLoadThumbnail = { filePath -> viewModel.loadThumbnail(filePath) },
-            onDismiss = { viewModel.setRecentDrawerOpen(false) },
-            onOpenInEditor = { item -> viewModel.loadSavedSnapIntoEditor(item) },
-            onShareSnap = { item ->
-                viewModel.shareExistingSnap(item) { shareIntent ->
-                    runCatching {
-                        context.startActivity(
-                            Intent.createChooser(shareIntent, "Share Annotated Photo")
-                        )
-                    }
-                }
-            },
-            onDeleteSnap = { id -> viewModel.deleteSavedSnap(id) }
-        )
     }
 }

@@ -173,16 +173,6 @@ fun AnnotationStudioScreen(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusRequester = remember { FocusRequester() }
 
-    // System back button behavior: finish active text editing first, or return to camera viewfinder
-    BackHandler {
-        if (uiState.activeEditingTextId != null) {
-            keyboardController?.hide()
-            onFinishTextEditing()
-        } else {
-            onRetake()
-        }
-    }
-
     // Auto-focus & raise software keyboard immediately when entering text input overlay on captured frame
     LaunchedEffect(uiState.activeEditingTextId, uiState.keyboardRequestToken) {
         if (uiState.activeEditingTextId != null && settings.autoShowKeyboardInTextMode) {

@@ -3,8 +3,11 @@ package com.example.ui
 import android.app.Application
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.camera.core.CameraSelector
+import androidx.camera.core.ImageCapture
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.R
 import com.example.data.ActiveAnnotationTool
 import com.example.data.BrushType
 import com.example.data.NormalizedPoint
@@ -17,6 +20,7 @@ import com.example.data.TextBgStyle
 import com.example.data.TextFontOption
 import com.example.data.TextOverlayItem
 import java.util.UUID
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -27,6 +31,7 @@ import kotlinx.coroutines.launch
 
 enum class WorkspaceStage {
     CAMERA_VIEWFINDER,
+    RECENT_CAPTURES,
     ANNOTATION_STUDIO
 }
 
@@ -37,6 +42,7 @@ data class EditorHistorySnapshot(
 
 data class EditorUiState(
     val stage: WorkspaceStage = WorkspaceStage.CAMERA_VIEWFINDER,
+    val annotationOriginStage: WorkspaceStage = WorkspaceStage.CAMERA_VIEWFINDER,
     val capturedBitmap: Bitmap? = null,
     val editingSavedSnapId: String? = null,
     val activeTool: ActiveAnnotationTool = ActiveAnnotationTool.TEXT,
@@ -58,13 +64,22 @@ data class EditorUiState(
     val isSaving: Boolean = false,
     val lastSavedMessage: String? = null,
     val lastSavedSnap: SavedSnapItem? = null,
-    val isRecentDrawerOpen: Boolean = false,
-    val useStudioBackdropInViewfinder: Boolean = false
+    // Hoisted viewfinder session state so navigating to Recent Captures preserves controls
+    val lensFacing: Int = CameraSelector.LENS_FACING_BACK,
+    val flashMode: Int = ImageCapture.FLASH_MODE_OFF,
+    val zoomRatio: Float = 1f,
+    val hasRequestedCameraPermission: Boolean = false,
+    // Safe deletion, scroll-reset & async open guards for Recent Captures
+    val pendingDeleteSnap: SavedSnapItem? = null,
+    val openingSnapId: String? = null,
+    val galleryErrorMessage: String? = null,
+    val pendingGalleryScrollToTop: Boolean = false
 )
 
 class SnapNoteViewModel(application: Application) : AndroidViewModel(application) {
 
     private val repository = SnapNoteRepository.getInstance(application)
+    private var openSnapJob: Job? = null
 
     val settingsState: StateFlow<SnapNoteSettings> = repository.settingsFlow.stateIn(
         scope = viewModelScope,
@@ -73,12 +88,17 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
     )
 
     val savedSnaps: StateFlow<List<SavedSnapItem>> = repository.savedSnaps
+    val isSnapsLoaded: StateFlow<Boolean> = repository.isSnapsLoaded
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
 
     val studioSampleBitmap: Bitmap by lazy {
         repository.loadStudioSampleBitmap()
+    }
+
+    fun getCachedThumbnail(filePath: String): Bitmap? {
+        return repository.getCachedThumbnail(filePath)
     }
 
     suspend fun loadThumbnail(filePath: String): Bitmap? {
@@ -125,6 +145,7 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { state ->
             state.copy(
                 stage = WorkspaceStage.ANNOTATION_STUDIO,
+                annotationOriginStage = WorkspaceStage.CAMERA_VIEWFINDER,
                 capturedBitmap = bitmap,
                 editingSavedSnapId = null,
                 activeTool = initialTool,
@@ -163,9 +184,46 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun openRecentCaptures() {
+        _uiState.update { state ->
+            state.copy(
+                stage = WorkspaceStage.RECENT_CAPTURES,
+                activeEditingTextId = null,
+                galleryErrorMessage = null
+            )
+        }
+    }
+
+    fun closeRecentCaptures() {
+        openSnapJob?.cancel()
+        openSnapJob = null
+        commitPendingDelete()
+        _uiState.update { state ->
+            state.copy(
+                stage = WorkspaceStage.CAMERA_VIEWFINDER,
+                openingSnapId = null,
+                galleryErrorMessage = null
+            )
+        }
+    }
+
     fun loadSavedSnapIntoEditor(item: SavedSnapItem) {
-        viewModelScope.launch {
+        val currentState = _uiState.value
+        if (currentState.openingSnapId == item.id) return
+        if (currentState.pendingDeleteSnap?.id == item.id) return
+
+        // Commit any pending deletion of a different snap before leaving the gallery
+        commitPendingDelete()
+
+        openSnapJob?.cancel()
+        _uiState.update { it.copy(openingSnapId = item.id, galleryErrorMessage = null) }
+
+        openSnapJob = viewModelScope.launch {
             val baseBitmap = repository.loadBaseBitmapForSnap(item)
+            if (_uiState.value.pendingDeleteSnap?.id == item.id) {
+                _uiState.update { it.copy(openingSnapId = null) }
+                return@launch
+            }
             if (baseBitmap != null) {
                 val currentSettings = settingsState.value
                 val restoredTexts = item.textOverlays
@@ -178,10 +236,11 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                 val lastText = restoredTexts.lastOrNull()
                 _uiState.update { state ->
                     state.copy(
-                        isRecentDrawerOpen = false,
                         stage = WorkspaceStage.ANNOTATION_STUDIO,
+                        annotationOriginStage = WorkspaceStage.RECENT_CAPTURES,
                         capturedBitmap = baseBitmap,
                         editingSavedSnapId = item.id,
+                        openingSnapId = null,
                         activeTool = initialTool,
                         textOverlays = restoredTexts,
                         activeEditingTextId = null,
@@ -200,20 +259,114 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                         lastSavedMessage = null
                     )
                 }
+            } else {
+                val errMsg = getApplication<Application>().getString(R.string.error_open_snap_failed)
+                _uiState.update { state ->
+                    state.copy(
+                        openingSnapId = null,
+                        galleryErrorMessage = errMsg
+                    )
+                }
             }
         }
     }
 
-    fun returnToCamera() {
+    /**
+     * System Back from Annotation Studio returns to the origin stage (Recent Captures if opened
+     * from gallery, or Camera Viewfinder if freshly captured).
+     */
+    fun returnFromAnnotationStudio() {
         _uiState.update { state ->
+            val targetStage = state.annotationOriginStage
             state.copy(
-                stage = WorkspaceStage.CAMERA_VIEWFINDER,
+                stage = targetStage,
                 activeEditingTextId = null,
                 draggingTextId = null,
                 isDraggingOverTrash = false,
                 lastSavedMessage = null
             )
         }
+    }
+
+    /**
+     * Camera action button in Annotation Studio always jumps straight back to the Camera Viewfinder.
+     */
+    fun returnToCamera() {
+        _uiState.update { state ->
+            state.copy(
+                stage = WorkspaceStage.CAMERA_VIEWFINDER,
+                annotationOriginStage = WorkspaceStage.CAMERA_VIEWFINDER,
+                activeEditingTextId = null,
+                draggingTextId = null,
+                isDraggingOverTrash = false,
+                lastSavedMessage = null
+            )
+        }
+    }
+
+    fun requestDeleteSnap(item: SavedSnapItem) {
+        if (_uiState.value.openingSnapId == item.id) {
+            openSnapJob?.cancel()
+            openSnapJob = null
+        }
+        val previousPending = _uiState.value.pendingDeleteSnap
+        if (previousPending != null && previousPending.id != item.id) {
+            repository.deleteSavedSnap(previousPending.id)
+        }
+        _uiState.update { state ->
+            state.copy(
+                pendingDeleteSnap = item,
+                openingSnapId = if (state.openingSnapId == item.id) null else state.openingSnapId
+            )
+        }
+    }
+
+    fun undoPendingDelete() {
+        _uiState.update { it.copy(pendingDeleteSnap = null) }
+    }
+
+    fun commitPendingDelete() {
+        val target = _uiState.value.pendingDeleteSnap ?: return
+        _uiState.update { it.copy(pendingDeleteSnap = null) }
+        repository.deleteSavedSnap(target.id)
+    }
+
+    fun dismissGalleryError() {
+        _uiState.update { it.copy(galleryErrorMessage = null) }
+    }
+
+    fun consumeGalleryScrollToTop() {
+        _uiState.update { it.copy(pendingGalleryScrollToTop = false) }
+    }
+
+    fun toggleCameraLens() {
+        _uiState.update { state ->
+            val nextLens = if (state.lensFacing == CameraSelector.LENS_FACING_BACK) {
+                CameraSelector.LENS_FACING_FRONT
+            } else {
+                CameraSelector.LENS_FACING_BACK
+            }
+            state.copy(lensFacing = nextLens)
+        }
+    }
+
+    fun cycleFlashMode() {
+        _uiState.update { state ->
+            val nextFlash = when (state.flashMode) {
+                ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_ON
+                ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_AUTO
+                else -> ImageCapture.FLASH_MODE_OFF
+            }
+            state.copy(flashMode = nextFlash)
+        }
+    }
+
+    fun setZoomRatio(zoom: Float) {
+        _uiState.update { it.copy(zoomRatio = zoom.coerceIn(1f, 4f)) }
+    }
+
+    fun markCameraPermissionRequested() {
+        _uiState.update { it.copy(hasRequestedCameraPermission = true) }
     }
 
     fun selectTool(tool: ActiveAnnotationTool) {
@@ -554,6 +707,7 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         val state = _uiState.value
         val baseBitmap = state.capturedBitmap ?: return
         if (state.isSaving) return
+        val isNewSnap = state.editingSavedSnapId == null
 
         _uiState.update { it.copy(isSaving = true, activeEditingTextId = null) }
         viewModelScope.launch {
@@ -569,6 +723,7 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
                 it.copy(
                     isSaving = false,
                     editingSavedSnapId = savedItem.id,
+                    pendingGalleryScrollToTop = it.pendingGalleryScrollToTop || isNewSnap,
                     lastSavedMessage = "Saved to Gallery & SnapNote Studio",
                     lastSavedSnap = savedItem
                 )
@@ -587,20 +742,8 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         repository.createShareIntent(item)?.let(onShareIntentReady)
     }
 
-    fun deleteSavedSnap(snapId: String) {
-        repository.deleteSavedSnap(snapId)
-    }
-
     fun dismissSavedMessage() {
         _uiState.update { it.copy(lastSavedMessage = null) }
-    }
-
-    fun setRecentDrawerOpen(open: Boolean) {
-        _uiState.update { it.copy(isRecentDrawerOpen = open) }
-    }
-
-    fun toggleStudioBackdropInViewfinder() {
-        _uiState.update { it.copy(useStudioBackdropInViewfinder = !it.useStudioBackdropInViewfinder) }
     }
 
     fun cyclePostCaptureBehaviorQuickly() {
@@ -613,5 +756,10 @@ class SnapNoteViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repository.updatePostCaptureBehavior(next)
         }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        commitPendingDelete()
     }
 }

@@ -58,7 +58,6 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -92,6 +91,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -116,14 +117,20 @@ import kotlinx.coroutines.launch
 fun CameraViewfinderScreen(
     settings: SnapNoteSettings,
     studioSampleBitmap: Bitmap,
-    useStudioBackdrop: Boolean,
     savedSnaps: List<SavedSnapItem>,
+    lensFacing: Int,
+    flashMode: Int,
+    zoomRatio: Float,
+    hasRequestedCameraPermission: Boolean,
+    onToggleLens: () -> Unit,
+    onCycleFlashMode: () -> Unit,
+    onSelectZoom: (Float) -> Unit,
+    onCameraPermissionRequested: () -> Unit,
     onFrameCaptured: (Bitmap) -> Unit,
     onImportUri: (android.net.Uri) -> Unit,
     onOpenSettings: () -> Unit,
     onCyclePostCaptureMode: () -> Unit,
-    onToggleStudioBackdrop: () -> Unit,
-    onOpenRecentDrawer: () -> Unit
+    onOpenRecentCaptures: () -> Unit
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -154,18 +161,16 @@ fun CameraViewfinderScreen(
         }
     }
 
-    // Request camera permission automatically on first launch if not granted
-    LaunchedEffect(Unit) {
-        if (!hasCameraPermission) {
+    // Request camera permission automatically at most once per session so returning from Recent Captures never re-nags
+    LaunchedEffect(hasCameraPermission, hasRequestedCameraPermission) {
+        if (!hasCameraPermission && !hasRequestedCameraPermission) {
+            onCameraPermissionRequested()
             runCatching {
                 permissionLauncher.launch(Manifest.permission.CAMERA)
             }
         }
     }
 
-    var lensFacing by remember { mutableIntStateOf(CameraSelector.LENS_FACING_BACK) }
-    var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_OFF) }
-    var zoomRatio by remember { mutableFloatStateOf(1f) }
     val animatedStudioZoom by animateFloatAsState(
         targetValue = zoomRatio,
         animationSpec = tween(durationMillis = 220),
@@ -202,7 +207,7 @@ fun CameraViewfinderScreen(
             delay(65)
             showShutterFlash = false
         }
-        val liveBitmap = if (hasCameraPermission && !useStudioBackdrop && !cameraBindFailed) {
+        val liveBitmap = if (hasCameraPermission && !cameraBindFailed) {
             runCatching { previewViewRef.value?.bitmap }.getOrNull()
         } else {
             null
@@ -253,12 +258,12 @@ fun CameraViewfinderScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(ObsidianBackground)
-            .pointerInput(hasCameraPermission, useStudioBackdrop, cameraBindFailed) {
+            .pointerInput(hasCameraPermission, cameraBindFailed) {
                 detectTapGestures(onTap = onViewfinderTap)
             }
     ) {
-        // 1. Live CameraX Viewfinder OR High-Res Studio Scene Backdrop
-        if (hasCameraPermission && !useStudioBackdrop && !cameraBindFailed) {
+        // 1. Live CameraX Viewfinder (with automatic studio canvas fallback when camera permission/hardware is unavailable)
+        if (hasCameraPermission && !cameraBindFailed) {
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
@@ -275,12 +280,15 @@ fun CameraViewfinderScreen(
                 }
             )
 
-            DisposableEffect(lensFacing, flashMode, hasCameraPermission, useStudioBackdrop) {
+            DisposableEffect(lensFacing, flashMode, hasCameraPermission) {
+                var isDisposed = false
                 val cameraProviderFuture = ProcessCameraProvider.getInstance(context)
                 val executor = ContextCompat.getMainExecutor(context)
                 val listener = Runnable {
+                    if (isDisposed) return@Runnable
                     runCatching {
                         val cameraProvider = cameraProviderFuture.get()
+                        if (isDisposed) return@runCatching
                         val preview = Preview.Builder().build().also {
                             it.surfaceProvider = previewViewRef.value?.surfaceProvider
                         }
@@ -310,6 +318,7 @@ fun CameraViewfinderScreen(
                 }
                 cameraProviderFuture.addListener(listener, executor)
                 onDispose {
+                    isDisposed = true
                     activeCamera = null
                     runCatching {
                         if (cameraProviderFuture.isDone) {
@@ -402,8 +411,8 @@ fun CameraViewfinderScreen(
         ) {
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 640.dp),
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -447,7 +456,7 @@ fun CameraViewfinderScreen(
                     }
                 }
 
-                // Right HUD Controls: Flash, Studio Backdrop Toggle, Settings Activity (All strictly 46.dp round circles)
+                // Right HUD Controls: Flash & Settings (All strictly 46.dp round circles)
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -461,21 +470,7 @@ fun CameraViewfinderScreen(
                         contentDescription = stringResource(R.string.toggle_flash),
                         active = flashMode != ImageCapture.FLASH_MODE_OFF,
                         testTag = "toggle_flash_button",
-                        onClick = {
-                            flashMode = when (flashMode) {
-                                ImageCapture.FLASH_MODE_OFF -> ImageCapture.FLASH_MODE_ON
-                                ImageCapture.FLASH_MODE_ON -> ImageCapture.FLASH_MODE_AUTO
-                                else -> ImageCapture.FLASH_MODE_OFF
-                            }
-                        }
-                    )
-
-                    HudCircleIconButton(
-                        icon = Icons.Default.Wallpaper,
-                        contentDescription = stringResource(R.string.use_studio_canvas),
-                        active = useStudioBackdrop || !hasCameraPermission,
-                        testTag = "toggle_studio_scene_button",
-                        onClick = onToggleStudioBackdrop
+                        onClick = onCycleFlashMode
                     )
 
                     HudCircleIconButton(
@@ -591,7 +586,7 @@ fun CameraViewfinderScreen(
                     if (settings.hapticFeedback) {
                         localView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
                     }
-                    zoomRatio = newZoom
+                    onSelectZoom(newZoom)
                     runCatching {
                         activeCamera?.cameraControl?.setZoomRatio(newZoom)
                     }
@@ -602,8 +597,8 @@ fun CameraViewfinderScreen(
             // Main Camera Controls Row: Import Photo | Shutter Button | Switch Lens / Recent Snaps
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 500.dp),
+                    .widthIn(max = 500.dp)
+                    .fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -635,7 +630,7 @@ fun CameraViewfinderScreen(
                     onClick = triggerCapture
                 )
 
-                // Right: Recent Snaps Drawer & Lens Flip
+                // Right: Recent Snaps Gallery & Lens Flip
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -647,13 +642,7 @@ fun CameraViewfinderScreen(
                             active = false,
                             sizeDp = 54,
                             testTag = "switch_camera_lens_button",
-                            onClick = {
-                                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
-                                    CameraSelector.LENS_FACING_FRONT
-                                } else {
-                                    CameraSelector.LENS_FACING_BACK
-                                }
-                            }
+                            onClick = onToggleLens
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
@@ -683,7 +672,7 @@ fun CameraViewfinderScreen(
                                 sizeDp = 54,
                                 highlightBorder = savedSnaps.isNotEmpty(),
                                 testTag = "open_recent_snaps_button",
-                                onClick = onOpenRecentDrawer
+                                onClick = onOpenRecentCaptures
                             )
                         }
                         Spacer(modifier = Modifier.height(4.dp))
@@ -740,6 +729,7 @@ private fun ZoomTogglePill(
                         .clip(RoundedCornerShape(50))
                         .background(if (isSelected) ShutterAmber else Color.Transparent)
                         .clickable { onSelectZoom(zoomVal) }
+                        .semantics { selected = isSelected }
                         .testTag("zoom_option_${label.replace(".", "_")}"),
                     contentAlignment = Alignment.Center
                 ) {

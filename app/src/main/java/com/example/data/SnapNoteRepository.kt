@@ -120,6 +120,9 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
     private val _savedSnaps = MutableStateFlow<List<SavedSnapItem>>(emptyList())
     val savedSnaps: StateFlow<List<SavedSnapItem>> = _savedSnaps.asStateFlow()
 
+    private val _isSnapsLoaded = MutableStateFlow(false)
+    val isSnapsLoaded: StateFlow<Boolean> = _isSnapsLoaded.asStateFlow()
+
     private val snapsDir: File
         get() = File(appContext.filesDir, "snaps").apply { if (!exists()) mkdirs() }
 
@@ -276,6 +279,16 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
     }
 
     /**
+     * Synchronous cache lookup for frame-0 thumbnail display without placeholder flicker.
+     */
+    fun getCachedThumbnail(filePath: String): Bitmap? {
+        if (filePath.isBlank()) return null
+        return synchronized(thumbnailCache) {
+            thumbnailCache.get(filePath)
+        }
+    }
+
+    /**
      * Loads a downsampled thumbnail from the LruCache or decodes it on Dispatchers.IO.
      */
     suspend fun getThumbnailBitmap(
@@ -283,9 +296,7 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         maxDimension: Int = 256
     ): Bitmap? = withContext(Dispatchers.IO) {
         if (filePath.isBlank()) return@withContext null
-        synchronized(thumbnailCache) {
-            thumbnailCache.get(filePath)?.let { return@withContext it }
-        }
+        getCachedThumbnail(filePath)?.let { return@withContext it }
         val file = File(filePath)
         if (!file.exists()) return@withContext null
 
@@ -423,6 +434,22 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
             }
             persistSnapsIndex(updated)
         }
+    }
+
+    suspend fun clearAllSavedSnaps() = withContext(Dispatchers.IO) {
+        val existing = _savedSnaps.value
+        _savedSnaps.value = emptyList()
+        synchronized(thumbnailCache) {
+            thumbnailCache.evictAll()
+        }
+        existing.forEach { item ->
+            runCatching { File(item.filePath).delete() }
+            if (item.baseFilePath.isNotBlank()) {
+                runCatching { File(item.baseFilePath).delete() }
+            }
+        }
+        persistSnapsIndex(emptyList())
+        _isSnapsLoaded.value = true
     }
 
     fun createShareIntent(snapItem: SavedSnapItem): Intent? {
@@ -746,38 +773,42 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
 
     private suspend fun loadSavedSnapsFromDisk() = withContext(Dispatchers.IO) {
         indexMutex.withLock {
-            if (!indexFile.exists()) {
-                _savedSnaps.value = emptyList()
-                return@withLock
-            }
-            runCatching {
-                val raw = indexFile.readText()
-                val arr = JSONArray(raw)
-                val loaded = mutableListOf<SavedSnapItem>()
-                for (i in 0 until arr.length()) {
-                    val obj = arr.getJSONObject(i)
-                    val path = obj.getString("filePath")
-                    if (File(path).exists()) {
-                        val texts = parseTextOverlaysJson(obj.optJSONArray("textOverlays"))
-                        val strokes = parseStrokesJson(obj.optJSONArray("strokes"))
-                        loaded.add(
-                            SavedSnapItem(
-                                id = obj.getString("id"),
-                                filePath = path,
-                                baseFilePath = obj.optString("baseFilePath", ""),
-                                createdAtMillis = obj.getLong("createdAtMillis"),
-                                primaryCaption = obj.getString("primaryCaption"),
-                                textLayerCount = obj.optInt("textLayerCount", texts.size),
-                                strokeCount = obj.optInt("strokeCount", strokes.size),
-                                width = obj.optInt("width", 1080),
-                                height = obj.optInt("height", 1440),
-                                textOverlays = texts,
-                                strokes = strokes
-                            )
-                        )
-                    }
+            try {
+                if (!indexFile.exists()) {
+                    _savedSnaps.value = emptyList()
+                    return@withLock
                 }
-                _savedSnaps.value = loaded
+                runCatching {
+                    val raw = indexFile.readText()
+                    val arr = JSONArray(raw)
+                    val loaded = mutableListOf<SavedSnapItem>()
+                    for (i in 0 until arr.length()) {
+                        val obj = arr.getJSONObject(i)
+                        val path = obj.getString("filePath")
+                        if (File(path).exists()) {
+                            val texts = parseTextOverlaysJson(obj.optJSONArray("textOverlays"))
+                            val strokes = parseStrokesJson(obj.optJSONArray("strokes"))
+                            loaded.add(
+                                SavedSnapItem(
+                                    id = obj.getString("id"),
+                                    filePath = path,
+                                    baseFilePath = obj.optString("baseFilePath", ""),
+                                    createdAtMillis = obj.getLong("createdAtMillis"),
+                                    primaryCaption = obj.getString("primaryCaption"),
+                                    textLayerCount = obj.optInt("textLayerCount", texts.size),
+                                    strokeCount = obj.optInt("strokeCount", strokes.size),
+                                    width = obj.optInt("width", 1080),
+                                    height = obj.optInt("height", 1440),
+                                    textOverlays = texts,
+                                    strokes = strokes
+                                )
+                            )
+                        }
+                    }
+                    _savedSnaps.value = loaded
+                }
+            } finally {
+                _isSnapsLoaded.value = true
             }
         }
     }
