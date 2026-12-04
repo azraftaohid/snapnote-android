@@ -22,16 +22,24 @@ import android.text.StaticLayout
 import android.text.TextPaint
 import android.util.LruCache
 import androidx.core.content.FileProvider
-import androidx.core.content.res.ResourcesCompat
-import androidx.datastore.core.DataStore
-import androidx.datastore.preferences.core.Preferences
-import androidx.datastore.preferences.core.booleanPreferencesKey
-import androidx.datastore.preferences.core.edit
-import androidx.datastore.preferences.core.floatPreferencesKey
-import androidx.datastore.preferences.core.intPreferencesKey
-import androidx.datastore.preferences.core.stringPreferencesKey
-import androidx.datastore.preferences.preferencesDataStore
+import dagger.hilt.android.qualifiers.ApplicationContext
+import javax.inject.Inject
+import javax.inject.Singleton
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.common.ApplicationScope
+import me.azraftaohid.snapnote.core.common.IoDispatcher
+import me.azraftaohid.snapnote.core.data.SettingsRepository
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.NormalizedPoint
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SavedSnapItem
+import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import me.azraftaohid.snapnote.core.model.TextBgStyle
+import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.TextOverlayItem
+import me.azraftaohid.snapnote.core.rendering.FontProvider
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -43,14 +51,13 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -58,13 +65,15 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 
-private val Context.snapNoteDataStore: DataStore<Preferences> by preferencesDataStore(
-    name = "snapnote_settings"
-)
+@Singleton
+class SnapNoteRepository @Inject constructor(
+    @param:ApplicationContext private val appContext: Context,
+    private val settingsRepository: SettingsRepository,
+    private val fontProvider: FontProvider,
+    @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+    @param:ApplicationScope private val appScope: CoroutineScope,
+) {
 
-class SnapNoteRepository private constructor(private val appContext: Context) {
-
-    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val indexMutex = Mutex()
 
     // In-memory LRU cache for thumbnails (allocated ~16MB max)
@@ -74,51 +83,7 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         }
     }
 
-    private object Keys {
-        val POST_CAPTURE_BEHAVIOR = stringPreferencesKey("post_capture_behavior")
-        val AUTO_SHOW_KEYBOARD = booleanPreferencesKey("auto_show_keyboard")
-        val DEFAULT_TEXT_BG = stringPreferencesKey("default_text_bg")
-        val DEFAULT_TEXT_FONT = stringPreferencesKey("default_text_font")
-        val DEFAULT_TEXT_SIZE = floatPreferencesKey("default_text_size")
-        val DEFAULT_TEXT_COLOR = intPreferencesKey("default_text_color")
-        val DEFAULT_BRUSH_TYPE = stringPreferencesKey("default_brush_type")
-        val DEFAULT_BRUSH_COLOR = intPreferencesKey("default_brush_color")
-        val DEFAULT_BRUSH_WIDTH = floatPreferencesKey("default_brush_width")
-        val CAMERA_ASPECT_RATIO = stringPreferencesKey("camera_aspect_ratio")
-        val AUTO_STAMP_TIMESTAMP = booleanPreferencesKey("auto_stamp_timestamp")
-        val SHOW_COMPOSITION_GRID = booleanPreferencesKey("show_composition_grid")
-        val HAPTIC_FEEDBACK = booleanPreferencesKey("haptic_feedback")
-        val SHOW_WORKFLOW_HINTS = booleanPreferencesKey("show_workflow_hints")
-    }
-
-    val settingsFlow: Flow<SnapNoteSettings> = appContext.snapNoteDataStore.data.map { prefs ->
-        SnapNoteSettings(
-            postCaptureBehavior = prefs[Keys.POST_CAPTURE_BEHAVIOR]?.let {
-                runCatching { PostCaptureBehavior.valueOf(it) }.getOrNull()
-            } ?: PostCaptureBehavior.INSTANT_TEXT,
-            autoShowKeyboardInTextMode = prefs[Keys.AUTO_SHOW_KEYBOARD] ?: true,
-            defaultTextBgStyle = prefs[Keys.DEFAULT_TEXT_BG]?.let {
-                runCatching { TextBgStyle.valueOf(it) }.getOrNull()
-            } ?: TextBgStyle.TRANSLUCENT_PILL,
-            defaultTextFont = prefs[Keys.DEFAULT_TEXT_FONT]?.let {
-                runCatching { TextFontOption.valueOf(it) }.getOrNull()
-            } ?: TextFontOption.DISPLAY_GROTESK,
-            defaultTextSizeSp = prefs[Keys.DEFAULT_TEXT_SIZE] ?: 24f,
-            defaultTextColorArgb = prefs[Keys.DEFAULT_TEXT_COLOR] ?: 0xFFFFFFFF.toInt(),
-            defaultBrushType = prefs[Keys.DEFAULT_BRUSH_TYPE]?.let {
-                runCatching { BrushType.valueOf(it) }.getOrNull()
-            } ?: BrushType.INK_PEN,
-            defaultBrushColorArgb = prefs[Keys.DEFAULT_BRUSH_COLOR] ?: 0xFFFF8A2B.toInt(),
-            defaultBrushWidthDp = prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f,
-            cameraAspectRatio = prefs[Keys.CAMERA_ASPECT_RATIO]?.let {
-                runCatching { CameraAspectRatio.valueOf(it) }.getOrNull()
-            } ?: CameraAspectRatio.RATIO_4_3,
-            autoStampTimestamp = prefs[Keys.AUTO_STAMP_TIMESTAMP] ?: true,
-            showCompositionGrid = prefs[Keys.SHOW_COMPOSITION_GRID] ?: true,
-            hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-            showWorkflowHints = prefs[Keys.SHOW_WORKFLOW_HINTS] ?: false
-        )
-    }
+    val settingsFlow: Flow<SnapNoteSettings> = settingsRepository.settings
 
     private val _savedSnaps = MutableStateFlow<List<SavedSnapItem>>(emptyList())
     val savedSnaps: StateFlow<List<SavedSnapItem>> = _savedSnaps.asStateFlow()
@@ -133,69 +98,69 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         get() = File(appContext.filesDir, "snaps_index.json")
 
     init {
-        ioScope.launch {
+        appScope.launch(ioDispatcher) {
             loadSavedSnapsFromDisk()
         }
     }
 
     suspend fun updatePostCaptureBehavior(behavior: PostCaptureBehavior) {
-        appContext.snapNoteDataStore.edit { it[Keys.POST_CAPTURE_BEHAVIOR] = behavior.name }
+        settingsRepository.updatePostCaptureBehavior(behavior)
     }
 
     suspend fun updateAutoShowKeyboard(enabled: Boolean) {
-        appContext.snapNoteDataStore.edit { it[Keys.AUTO_SHOW_KEYBOARD] = enabled }
+        settingsRepository.updateAutoShowKeyboard(enabled)
     }
 
     suspend fun updateDefaultTextBgStyle(style: TextBgStyle) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_TEXT_BG] = style.name }
+        settingsRepository.updateDefaultTextBgStyle(style)
     }
 
     suspend fun updateDefaultTextFont(font: TextFontOption) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_TEXT_FONT] = font.name }
+        settingsRepository.updateDefaultTextFont(font)
     }
 
     suspend fun updateDefaultTextSize(sizeSp: Float) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_TEXT_SIZE] = sizeSp.coerceIn(14f, 48f) }
+        settingsRepository.updateDefaultTextSize(sizeSp)
     }
 
     suspend fun updateDefaultTextColor(colorArgb: Int) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_TEXT_COLOR] = colorArgb }
+        settingsRepository.updateDefaultTextColor(colorArgb)
     }
 
     suspend fun updateDefaultBrushType(type: BrushType) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_BRUSH_TYPE] = type.name }
+        settingsRepository.updateDefaultBrushType(type)
     }
 
     suspend fun updateDefaultBrushColor(colorArgb: Int) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_BRUSH_COLOR] = colorArgb }
+        settingsRepository.updateDefaultBrushColor(colorArgb)
     }
 
     suspend fun updateDefaultBrushWidth(widthDp: Float) {
-        appContext.snapNoteDataStore.edit { it[Keys.DEFAULT_BRUSH_WIDTH] = widthDp.coerceIn(2f, 24f) }
+        settingsRepository.updateDefaultBrushWidth(widthDp)
     }
 
     suspend fun updateCameraAspectRatio(ratio: CameraAspectRatio) {
-        appContext.snapNoteDataStore.edit { it[Keys.CAMERA_ASPECT_RATIO] = ratio.name }
+        settingsRepository.updateCameraAspectRatio(ratio)
     }
 
     suspend fun updateAutoStampTimestamp(enabled: Boolean) {
-        appContext.snapNoteDataStore.edit { it[Keys.AUTO_STAMP_TIMESTAMP] = enabled }
+        settingsRepository.updateAutoStampTimestamp(enabled)
     }
 
     suspend fun updateShowCompositionGrid(enabled: Boolean) {
-        appContext.snapNoteDataStore.edit { it[Keys.SHOW_COMPOSITION_GRID] = enabled }
+        settingsRepository.updateShowCompositionGrid(enabled)
     }
 
     suspend fun updateHapticFeedback(enabled: Boolean) {
-        appContext.snapNoteDataStore.edit { it[Keys.HAPTIC_FEEDBACK] = enabled }
+        settingsRepository.updateHapticFeedback(enabled)
     }
 
     suspend fun updateShowWorkflowHints(enabled: Boolean) {
-        appContext.snapNoteDataStore.edit { it[Keys.SHOW_WORKFLOW_HINTS] = enabled }
+        settingsRepository.updateShowWorkflowHints(enabled)
     }
 
     suspend fun resetSettingsToDefaults() {
-        appContext.snapNoteDataStore.edit { it.clear() }
+        settingsRepository.resetToDefaults()
     }
 
     fun loadStudioSampleBitmap(): Bitmap {
@@ -431,7 +396,7 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
         val target = _savedSnaps.value.find { it.id == snapId } ?: return
         val updated = _savedSnaps.value.filterNot { it.id == snapId }
         _savedSnaps.value = updated
-        ioScope.launch {
+        appScope.launch(ioDispatcher) {
             synchronized(thumbnailCache) {
                 thumbnailCache.remove(target.filePath)
             }
@@ -738,15 +703,7 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
     }
 
     private fun resolveAndroidTypeface(option: TextFontOption): Typeface {
-        val fontRes = when (option) {
-            TextFontOption.DISPLAY_GROTESK -> R.font.space_grotesk
-            TextFontOption.CLEAN_SANS -> R.font.plus_jakarta_sans
-            TextFontOption.MARKER_HAND -> R.font.permanent_marker
-            TextFontOption.MONO_CODE -> R.font.jetbrains_mono
-        }
-        return runCatching {
-            ResourcesCompat.getFont(appContext, fontRes)
-        }.getOrNull() ?: Typeface.DEFAULT_BOLD
+        return fontProvider.typeface(option)
     }
 
     private fun isColorLight(colorArgb: Int): Boolean {
@@ -934,16 +891,5 @@ class SnapNoteRepository private constructor(private val appContext: Context) {
             }
         }
         return result
-    }
-
-    companion object {
-        @Volatile
-        private var INSTANCE: SnapNoteRepository? = null
-
-        fun getInstance(context: Context): SnapNoteRepository {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: SnapNoteRepository(context.applicationContext).also { INSTANCE = it }
-            }
-        }
     }
 }

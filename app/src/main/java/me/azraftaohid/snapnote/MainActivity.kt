@@ -19,6 +19,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import dagger.hilt.android.AndroidEntryPoint
 import me.azraftaohid.snapnote.ui.AnnotationStudioScreen
 import me.azraftaohid.snapnote.ui.CameraViewfinderScreen
 import me.azraftaohid.snapnote.ui.RecentCapturesScreen
@@ -27,6 +28,7 @@ import me.azraftaohid.snapnote.ui.WorkspaceStage
 import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
 import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
 
+@AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

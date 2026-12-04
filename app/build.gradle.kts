@@ -4,6 +4,8 @@ plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.ktlint)
+  alias(libs.plugins.ksp)
+  alias(libs.plugins.hilt.android)
 }
 
 android {
@@ -87,7 +89,6 @@ ktlint {
     // Legacy file-path exclusions only (shrink each phase; remove completely in P7).
     exclude("me/azraftaohid/snapnote/MainActivity.kt")
     exclude("me/azraftaohid/snapnote/SettingsActivity.kt")
-    exclude("me/azraftaohid/snapnote/data/SnapNoteModels.kt")
     exclude("me/azraftaohid/snapnote/data/SnapNoteRepository.kt")
     exclude("me/azraftaohid/snapnote/ui/AnnotationStudioScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/CameraViewfinderScreen.kt")
@@ -122,15 +123,21 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.hilt.android)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+
+  ksp(libs.hilt.compiler)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
+  testImplementation(libs.hilt.android.testing)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)
   testImplementation(libs.robolectric)
+
+  kspTest(libs.hilt.compiler)
 
   androidTestImplementation(platform(libs.androidx.compose.bom))
   androidTestImplementation(libs.androidx.compose.ui.test.junit4)

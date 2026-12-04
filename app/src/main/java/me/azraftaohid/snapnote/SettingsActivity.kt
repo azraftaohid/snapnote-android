@@ -83,13 +83,19 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import me.azraftaohid.snapnote.data.BrushType
-import me.azraftaohid.snapnote.data.CameraAspectRatio
-import me.azraftaohid.snapnote.data.PostCaptureBehavior
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
+import me.azraftaohid.snapnote.core.designsystem.descriptionRes
+import me.azraftaohid.snapnote.core.designsystem.labelRes
+import me.azraftaohid.snapnote.core.designsystem.titleRes
+import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import me.azraftaohid.snapnote.core.model.TextBgStyle
+import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.data.SnapNoteRepository
-import me.azraftaohid.snapnote.data.SnapNoteSettings
-import me.azraftaohid.snapnote.data.TextBgStyle
-import me.azraftaohid.snapnote.data.TextFontOption
 import me.azraftaohid.snapnote.ui.StudioScreenHeader
 import me.azraftaohid.snapnote.ui.theme.AnnotationPalette
 import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
@@ -100,11 +106,14 @@ import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
+@AndroidEntryPoint
 class SettingsActivity : ComponentActivity() {
+    @Inject
+    lateinit var repository: SnapNoteRepository
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val repository = SnapNoteRepository.getInstance(applicationContext)
 
         setContent {
             MyApplicationTheme {
@@ -304,7 +313,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = selected,
                                 onClick = { onSelectDefaultTextBg(style) },
-                                label = { Text(style.label) },
+                                label = { Text(stringResource(style.labelRes())) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ShutterAmber,
                                     selectedLabelColor = Color(0xFF140C00)
@@ -334,7 +343,7 @@ fun SettingsScreen(
                                 onClick = { onSelectDefaultTextFont(fontOpt) },
                                 label = {
                                     Text(
-                                        text = fontOpt.label,
+                                        text = stringResource(fontOpt.labelRes()),
                                         fontFamily = fontOpt.toComposeFontFamily()
                                     )
                                 },
@@ -410,7 +419,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = selected,
                                 onClick = { onSelectDefaultBrushType(brush) },
-                                label = { Text(brush.label) },
+                                label = { Text(stringResource(brush.labelRes())) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ShutterAmber,
                                     selectedLabelColor = Color(0xFF140C00)
@@ -483,7 +492,7 @@ fun SettingsScreen(
                             FilterChip(
                                 selected = selected,
                                 onClick = { onSelectCameraAspectRatio(ratio) },
-                                label = { Text(ratio.label) },
+                                label = { Text(stringResource(ratio.labelRes())) },
                                 colors = FilterChipDefaults.filterChipColors(
                                     selectedContainerColor = ShutterAmber,
                                     selectedLabelColor = Color(0xFF140C00)
@@ -685,7 +694,7 @@ private fun BehaviorOptionRow(
         Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
-                text = behavior.title,
+                text = stringResource(behavior.titleRes()),
                 style = MaterialTheme.typography.titleMedium,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -693,7 +702,7 @@ private fun BehaviorOptionRow(
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
-                text = behavior.description,
+                text = stringResource(behavior.descriptionRes()),
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 12.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant

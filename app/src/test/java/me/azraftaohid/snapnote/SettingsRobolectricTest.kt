@@ -10,9 +10,12 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
-import androidx.test.core.app.ApplicationProvider
-import me.azraftaohid.snapnote.data.CameraAspectRatio
-import me.azraftaohid.snapnote.data.PostCaptureBehavior
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import javax.inject.Inject
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.data.SnapNoteRepository
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -25,21 +28,28 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = HiltTestApplication::class)
 class SettingsRobolectricTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
     val composeTestRule = createAndroidComposeRule<SettingsActivity>()
 
-    private fun repo(): SnapNoteRepository {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        return SnapNoteRepository.getInstance(context)
-    }
+    @Inject
+    lateinit var snapNoteRepository: SnapNoteRepository
+
+    private fun repo(): SnapNoteRepository = snapNoteRepository
 
     @Before
-    fun setUp() = runBlocking {
-        repo().resetSettingsToDefaults()
+    fun setUp() {
+        hiltRule.inject()
+        runBlocking {
+            repo().resetSettingsToDefaults()
+        }
     }
 
     @After

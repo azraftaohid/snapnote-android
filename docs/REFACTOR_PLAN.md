@@ -93,9 +93,9 @@ Tasks
    cross-`feature.*` imports, no `com.example`, no `GlobalScope`; 500-line limit is a guideline, not a test failure).
 
 Done
-- [ ] No `getInstance(` in `src/main`; corrupted settings file yields `SnapNoteSettings()` defaults, no crash.
-- [ ] `core.model` has zero `androidx.compose` imports and zero hardcoded display strings.
-- [ ] `ArchitectureBoundaryTest` green on package boundaries.
+- [x] No `getInstance(` in `src/main`; corrupted settings file yields `SnapNoteSettings()` defaults, no crash.
+- [x] `core.model` has zero `androidx.compose` imports and zero hardcoded display strings.
+- [x] `ArchitectureBoundaryTest` green on package boundaries.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….core.data.SettingsRepositoryTest" --tests "….ArchitectureBoundaryTest"`
 

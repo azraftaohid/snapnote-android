@@ -68,7 +68,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.data.SavedSnapItem
+import me.azraftaohid.snapnote.core.model.SavedSnapItem
 import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
 import me.azraftaohid.snapnote.ui.theme.ObsidianElevated
 import me.azraftaohid.snapnote.ui.theme.ObsidianSurface

@@ -114,14 +114,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.ColorSwatchRow
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.data.ActiveAnnotationTool
-import me.azraftaohid.snapnote.data.BrushType
-import me.azraftaohid.snapnote.data.NormalizedPoint
-import me.azraftaohid.snapnote.data.SketchStroke
-import me.azraftaohid.snapnote.data.SnapNoteSettings
-import me.azraftaohid.snapnote.data.TextBgStyle
-import me.azraftaohid.snapnote.data.TextFontOption
-import me.azraftaohid.snapnote.data.TextOverlayItem
+import me.azraftaohid.snapnote.core.designsystem.labelRes
+import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
+import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.NormalizedPoint
+import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import me.azraftaohid.snapnote.core.model.TextBgStyle
+import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.ui.theme.CoralAlert
 import me.azraftaohid.snapnote.ui.theme.MintSuccess
 import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
@@ -622,7 +624,7 @@ fun AnnotationStudioScreen(
                                 uiState.activeTool == ActiveAnnotationTool.TEXT ->
                                     "Tap anywhere on photo to type text • Drag or pinch text"
                                 uiState.activeTool == ActiveAnnotationTool.SKETCH ->
-                                    "Draw freehand on photo • ${uiState.currentBrushType.label}"
+                                    "Draw freehand on photo • ${stringResource(uiState.currentBrushType.labelRes())}"
                                 else ->
                                     "Choose annotation tool below"
                             },
@@ -1090,7 +1092,7 @@ private fun StudioBottomToolDock(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectTextBgStyle(bg) },
-                                    label = { Text(bg.label, fontSize = 12.sp) },
+                                    label = { Text(stringResource(bg.labelRes()), fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = ShutterAmber,
                                         selectedLabelColor = Color(0xFF140B00)
@@ -1106,7 +1108,7 @@ private fun StudioBottomToolDock(
                                     onClick = { onSelectTextFont(fontOpt) },
                                     label = {
                                         Text(
-                                            text = fontOpt.label,
+                                            text = stringResource(fontOpt.labelRes()),
                                             fontFamily = fontOpt.toComposeFontFamily(),
                                             fontSize = 12.sp
                                         )
@@ -1177,7 +1179,7 @@ private fun StudioBottomToolDock(
                                 FilterChip(
                                     selected = selected,
                                     onClick = { onSelectBrushType(brush) },
-                                    label = { Text(brush.label, fontSize = 12.sp) },
+                                    label = { Text(stringResource(brush.labelRes()), fontSize = 12.sp) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = StudioCyan,
                                         selectedLabelColor = Color(0xFF001E2C)

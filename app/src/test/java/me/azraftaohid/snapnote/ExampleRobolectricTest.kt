@@ -16,14 +16,18 @@ import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.test.core.app.ApplicationProvider
-import me.azraftaohid.snapnote.data.BrushType
-import me.azraftaohid.snapnote.data.CameraAspectRatio
-import me.azraftaohid.snapnote.data.NormalizedPoint
-import me.azraftaohid.snapnote.data.PostCaptureBehavior
-import me.azraftaohid.snapnote.data.SavedSnapItem
-import me.azraftaohid.snapnote.data.SketchStroke
+import dagger.hilt.android.testing.HiltAndroidRule
+import dagger.hilt.android.testing.HiltAndroidTest
+import dagger.hilt.android.testing.HiltTestApplication
+import javax.inject.Inject
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.NormalizedPoint
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SavedSnapItem
+import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.data.SnapNoteRepository
-import me.azraftaohid.snapnote.data.TextOverlayItem
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -37,23 +41,30 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
+@HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35])
+@Config(sdk = [35], application = HiltTestApplication::class)
 class ExampleRobolectricTest {
 
-    @get:Rule
+    @get:Rule(order = 0)
+    val hiltRule = HiltAndroidRule(this)
+
+    @get:Rule(order = 1)
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
-    private fun repo(): SnapNoteRepository {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        return SnapNoteRepository.getInstance(context)
-    }
+    @Inject
+    lateinit var snapNoteRepository: SnapNoteRepository
+
+    private fun repo(): SnapNoteRepository = snapNoteRepository
 
     @Before
-    fun setUp() = runBlocking {
-        repo().clearAllSavedSnaps()
-        repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
-        repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
+    fun setUp() {
+        hiltRule.inject()
+        runBlocking {
+            repo().clearAllSavedSnaps()
+            repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+            repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
+        }
     }
 
     @After

@@ -7,18 +7,20 @@ import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.data.ActiveAnnotationTool
-import me.azraftaohid.snapnote.data.BrushType
-import me.azraftaohid.snapnote.data.NormalizedPoint
-import me.azraftaohid.snapnote.data.PostCaptureBehavior
-import me.azraftaohid.snapnote.data.SavedSnapItem
-import me.azraftaohid.snapnote.data.SketchStroke
+import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.NormalizedPoint
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SavedSnapItem
+import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import me.azraftaohid.snapnote.core.model.TextBgStyle
+import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.data.SnapNoteRepository
-import me.azraftaohid.snapnote.data.SnapNoteSettings
-import me.azraftaohid.snapnote.data.TextBgStyle
-import me.azraftaohid.snapnote.data.TextFontOption
-import me.azraftaohid.snapnote.data.TextOverlayItem
 import java.util.UUID
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -76,9 +78,12 @@ data class EditorUiState(
     val pendingGalleryScrollToTop: Boolean = false
 )
 
-class SnapNoteViewModel(application: Application) : AndroidViewModel(application) {
+@HiltViewModel
+class SnapNoteViewModel @Inject constructor(
+    application: Application,
+    private val repository: SnapNoteRepository,
+) : AndroidViewModel(application) {
 
-    private val repository = SnapNoteRepository.getInstance(application)
     private var openSnapJob: Job? = null
 
     val settingsState: StateFlow<SnapNoteSettings> = repository.settingsFlow.stateIn(

@@ -111,10 +111,13 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.data.CameraAspectRatio
-import me.azraftaohid.snapnote.data.PostCaptureBehavior
-import me.azraftaohid.snapnote.data.SavedSnapItem
-import me.azraftaohid.snapnote.data.SnapNoteSettings
+import me.azraftaohid.snapnote.core.designsystem.hudLabelRes
+import me.azraftaohid.snapnote.core.designsystem.labelRes
+import me.azraftaohid.snapnote.core.designsystem.shortBadgeRes
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SavedSnapItem
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
 import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
 import me.azraftaohid.snapnote.ui.theme.ShutterAmber
@@ -674,7 +677,7 @@ fun CameraViewfinderScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = settings.postCaptureBehavior.shortBadge,
+                            text = stringResource(settings.postCaptureBehavior.shortBadgeRes()),
                             style = MaterialTheme.typography.labelMedium,
                             fontSize = 11.sp,
                             color = Color.White,
@@ -689,9 +692,12 @@ fun CameraViewfinderScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    val aspectCd = stringResource(R.string.aspect_ratio_cd_format, selectedRatio.label)
+                    val aspectCd = stringResource(
+                        R.string.aspect_ratio_cd_format,
+                        stringResource(selectedRatio.labelRes())
+                    )
                     HudAspectRatioButton(
-                        label = selectedRatio.hudLabel,
+                        label = stringResource(selectedRatio.hudLabelRes()),
                         contentDescription = aspectCd,
                         highlightBorder = selectedRatio != CameraAspectRatio.RATIO_4_3,
                         testTag = "toggle_aspect_ratio_button",
@@ -791,7 +797,10 @@ fun CameraViewfinderScreen(
                         .testTag("aspect_ratio_status_pill")
                 ) {
                     Text(
-                        text = stringResource(R.string.aspect_ratio_status_format, selectedRatio.hudLabel),
+                        text = stringResource(
+                            R.string.aspect_ratio_status_format,
+                            stringResource(selectedRatio.hudLabelRes())
+                        ),
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
                         color = ShutterAmber,

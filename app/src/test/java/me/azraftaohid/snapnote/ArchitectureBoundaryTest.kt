@@ -1,0 +1,130 @@
+package me.azraftaohid.snapnote
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import java.io.File
+
+class ArchitectureBoundaryTest {
+    private val rootPackage = "me.azraftaohid.snapnote"
+
+    private val nonUiCorePackages =
+        setOf(
+            "$rootPackage.core.model",
+            "$rootPackage.core.common",
+            "$rootPackage.core.database",
+            "$rootPackage.core.datastore",
+            "$rootPackage.core.storage",
+            "$rootPackage.core.media",
+            "$rootPackage.core.rendering",
+            "$rootPackage.core.data",
+        )
+
+    private fun mainKotlinFiles(): List<File> {
+        val srcRoot =
+            listOf(File("src/main/java"), File("app/src/main/java"))
+                .firstOrNull { it.isDirectory }
+                ?: error("Could not locate src/main/java from ${File(".").absolutePath}")
+        val files =
+            srcRoot
+                .walkTopDown()
+                .filter { it.isFile && it.extension == "kt" }
+                .sortedBy { it.path }
+                .toList()
+        assertTrue("Expected Kotlin source files under ${srcRoot.path}", files.isNotEmpty())
+        return files
+    }
+
+    private fun File.declaredPackage(): String? =
+        readLines()
+            .firstOrNull { it.trimStart().startsWith("package ") }
+            ?.trim()
+            ?.removePrefix("package ")
+            ?.trim()
+
+    private fun File.importLines(): List<String> =
+        readLines()
+            .map { it.trim() }
+            .filter { it.startsWith("import ") }
+            .map { it.removePrefix("import ").trim() }
+
+    @Test
+    fun nonUiCorePackages_haveNoComposeImports() {
+        val violations = mutableListOf<String>()
+        mainKotlinFiles().forEach { file ->
+            val pkg = file.declaredPackage() ?: return@forEach
+            val isNonUiCore = nonUiCorePackages.any { pkg == it || pkg.startsWith("$it.") }
+            if (!isNonUiCore) return@forEach
+
+            file
+                .importLines()
+                .filter { it.startsWith("androidx.compose.") }
+                .forEach { imp -> violations += "${file.path}: forbidden Compose import '$imp'" }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun coreModel_hasNoAndroidOrComposeImports_andNoDisplayStringProperties() {
+        val violations = mutableListOf<String>()
+        val modelPackage = "$rootPackage.core.model"
+        val modelFiles =
+            mainKotlinFiles().filter { file ->
+                val pkg = file.declaredPackage() ?: return@filter false
+                pkg == modelPackage || pkg.startsWith("$modelPackage.")
+            }
+        assertTrue("Expected at least one file in $modelPackage", modelFiles.isNotEmpty())
+
+        val displayStringPattern = Regex("""\bval\s+(label|title|shortBadge|description|hudLabel)\s*:\s*String\b""")
+        modelFiles.forEach { file ->
+            file
+                .importLines()
+                .filter { it.startsWith("android.") || it.startsWith("androidx.") }
+                .forEach { imp -> violations += "${file.path}: forbidden Android/AndroidX import '$imp'" }
+
+            file.readLines().forEachIndexed { idx, line ->
+                if (displayStringPattern.containsMatchIn(line)) {
+                    violations += "${file.path}:${idx + 1}: display string property not allowed in core.model"
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun featurePackages_doNotImportOtherFeatures() {
+        val violations = mutableListOf<String>()
+        val featurePrefix = "$rootPackage.feature."
+        mainKotlinFiles().forEach { file ->
+            val pkg = file.declaredPackage() ?: return@forEach
+            if (!pkg.startsWith(featurePrefix)) return@forEach
+            val ownFeature = pkg.removePrefix(featurePrefix).substringBefore('.')
+
+            file
+                .importLines()
+                .filter { it.startsWith(featurePrefix) }
+                .forEach { imp ->
+                    val targetFeature = imp.removePrefix(featurePrefix).substringBefore('.')
+                    if (targetFeature != ownFeature) {
+                        violations += "${file.path}: cross-feature import '$imp' from feature.$ownFeature"
+                    }
+                }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun mainSources_containNoComExampleOrGlobalScope() {
+        val violations = mutableListOf<String>()
+        val forbiddenTokens = listOf("com.example", "GlobalScope")
+        mainKotlinFiles().forEach { file ->
+            file.readLines().forEachIndexed { idx, line ->
+                forbiddenTokens.forEach { token ->
+                    if (line.contains(token)) {
+                        violations += "${file.path}:${idx + 1}: forbidden token '$token'"
+                    }
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+}
