@@ -3,16 +3,19 @@
 Offline Android camera that opens text/sketch annotation tools right after capture and saves editable snaps on-device.
 
 ## Verify (mandatory before declaring any task done)
-Phase 0 of `docs/REFACTOR_PLAN.md` creates `./gradlew`, `ktlintCheck`, and the Lint baseline. Until Phase 0 lands,
-the only allowed build action is bootstrapping the wrapper: `gradle wrapper --gradle-version 9.3.1` (local Gradle, JDK 17+).
+Phase 0 of `docs/REFACTOR_PLAN.md` creates `./gradlew`, `ktlintCheck` (legacy path filter), and Android Lint. Until
+Phase 0 lands, the only allowed build action is `gradle wrapper --gradle-version 9.3.1` (JDK 21 for Robolectric API 36
+tests, or JDK 17 with `robolectric.properties` `sdk=35`).
 
 ```bash
 ./gradlew ktlintCheck lintDebug testDebugUnitTest        # every change
 ./gradlew assembleDebug assembleRelease                  # + any change to Gradle, manifest, res, DI, Room, NavKeys, R8
 ./gradlew testDebugUnitTest --tests "<fully.qualified.Test>"   # iterate; then rerun the full gate
 ```
-- Done = full gate green, with the exact commands and results reported. Manual/device checks are listed separately, never implied.
-- Never `@Ignore`, delete, or weaken an existing test to get green. Lint/ktlint baselines may only shrink.
+- Done = full gate green, with exact commands and results reported. Manual/device checks are listed separately, never implied.
+- Never `@Ignore`, delete, or weaken an existing test to get green.
+- No line-numbered ktlint/Lint baselines on legacy god files: scope exclusions to legacy file paths (may only shrink),
+  and never run global `./gradlew ktlintFormat` until all legacy exclusions are removed.
 
 ## Red Lines (never cross)
 1. **Offline only.** The only `android.permission.*` is `CAMERA`. No `INTERNET`, `ACCESS_NETWORK_STATE`, `VIBRATE`,
@@ -23,10 +26,12 @@ the only allowed build action is bootstrapping the wrapper: `gradle wrapper --gr
    "Saved"/"Exported" unless that operation's result succeeded.
 4. **No hardcoded secrets or paths.** No keystores, passwords, API keys, or `.env` in VCS. Persist only relative,
    UUID-named filenames under `filesDir`; never absolute paths.
-5. **No MediaStore orphans.** Insert with `IS_PENDING=1`, clear it on success, `delete(uri)` on any failure.
+5. **No MediaStore orphans or destructive overwrites.** Insert new rows with `IS_PENDING=1`, clear on success, and
+   `delete(uri)` on new-row failure. If overwriting an existing `galleryUri` fails, NEVER delete the user's prior photo.
 6. **Build constraints.** AGP 9 built-in Kotlin: no `org.jetbrains.kotlin.android`, no `kapt`. KSP only. No
-   `GlobalScope`, no manual singletons, no new Activities.
-7. **Never lose user work.** Back/Retake with unsaved edits must confirm; drafts must survive rotation and process death.
+   `GlobalScope`, no manual singletons, no new Activities. Never swallow `CancellationException`.
+7. **Never lose user work.** Back/Retake with unsaved edits must confirm; drafts flush on `ON_STOP` and survive
+   rotation and process death.
 
 ## Strangler Fig Rule
 - Work only inside the current phase of `docs/REFACTOR_PLAN.md`; name the phase (e.g. `P4`) in plans and commits.

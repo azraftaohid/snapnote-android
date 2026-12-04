@@ -4,14 +4,17 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
 ---
 # Camera & Media Rules
 
-## Bitmap Budget (C-1, C-2, H-10)
+## Bitmap Budget & Bounded Persistence (C-1, C-2, H-10, M-6)
 - Every decode goes through `core.media.BoundedBitmapDecoder` on `@IoDispatcher`: bounds pass → power-of-2
-  `inSampleSize` → exact downscale to longest side ≤ `MAX_EDIT_DIMENSION_PX` (2048, one constant) → EXIF transform →
-  recycle every intermediate that `!==` the result.
+  `inSampleSize` → EXIF transform (never re-mirroring front lens) → active aspect crop (`4:3`, `16:9`, `1:1`, `FULL`)
+  → exact downscale to longest side ≤ `MAX_EDIT_DIMENSION_PX` (2048, one constant) → recycle intermediates `!==` result.
+- After capture or import, save *that* bounded JPEG as the draft/base file in `filesDir/drafts/<uuid>.jpg` and delete
+  any raw temp capture file. Never persist raw 12–50 MP sensor files.
+- OOM prevention is the contract (bounded decode + single active editing Bitmap, released when Studio leaves the back
+  stack; `Retake` pops back to `CameraKey`), not catching `OutOfMemoryError` as guaranteed recovery.
 - DO NOT call `ImageProxy.toBitmap()`, `BitmapFactory.decodeResource()`, or unbounded `decodeFile/decodeStream`
-  (forbidden tokens in `ArchitectureBoundaryTest`).
+  (forbidden tokens enforced in `ArchitectureBoundaryTest` from P4).
 - No bundled demo/stock image may exist. Capture or import failure ⇒ error UiState + snackbar, nothing else (C-8).
-- Studio holds exactly one editing Bitmap, released when the Studio entry leaves the back stack.
 
 ## EXIF Orientation (H-10) — `androidx.exifinterface` only
 | Orientation | Matrix | Orientation | Matrix |
@@ -23,50 +26,54 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
 - `ExifOrientationTest` asserts corner-pixel placement for all 8 orientations.
 
 ## CameraX (C-1, C-6, H-5, M-7)
-- Capture with `takePicture(OutputFileOptions(draftFile), executor, OnImageSavedCallback)` into
-  `filesDir/drafts/<uuid>.jpg`; decode via `BoundedBitmapDecoder` (honors CameraX EXIF). Front lens mirroring is
-  applied in the decoder step, not by re-rotating raw frames.
-- `Preview` and `ImageCapture` share one `ResolutionSelector` (`AspectRatioStrategy` + `ResolutionStrategy` near the edit budget).
+- Capture via `takePicture(OutputFileOptions` with `Metadata.isReversedHorizontal = (lensFacing == FRONT)`, executor,
+  `OnImageSavedCallback`) into a temp file, then run `BoundedBitmapDecoder` (aspect crop + ≤ 2048 downscale) to persist
+  `filesDir/drafts/<uuid>.jpg`. Never mirror again in `BoundedBitmapDecoder`.
+- Enforce mutual exclusion/cancellation between Shutter capture and Gallery import (never run both concurrently).
+- `Preview` and `ImageCapture` share one `ResolutionSelector` (`AspectRatioStrategy` + `ResolutionStrategy` near budget).
 - `PreviewView.ImplementationMode.PERFORMANCE`; never read `previewView.bitmap`.
 - Bind in one effect keyed on (previewView, lensFacing, aspect bucket, lifecycleOwner): `ProcessCameraProvider.awaitInstance()`,
-  set `surfaceProvider`, then `bindToLifecycle`. Never bind before the `PreviewView` exists.
-- Gate Flip with `cameraProvider.hasCamera(selector)`.
-- Bind failure ⇒ `CameraUiState.Error` + Retry. Clear the error on Retry, lens change, and `ON_RESUME`; never latch it.
-- Zoom: offer/clamp only values in `zoomState.value.minZoomRatio..maxZoomRatio`.
-- Update `imageCapture.targetRotation` from a `DisplayManager.DisplayListener` (180° flips don't recreate).
-- The camera controller owns the capture executor; shut it down only after unbind and in-flight callbacks.
+  set `surfaceProvider`, then `bindToLifecycle`. Never bind before `PreviewView` exists. Gate Flip with `hasCamera(selector)`.
+- Bind failure ⇒ `CameraUiState.Error` + Retry. Clear error on Retry, lens change, and `ON_RESUME`; never latch it.
+- Observe `cameraInfo.zoomState` reactively (handle `null` initial value); offer/clamp only `minZoomRatio..maxZoomRatio`.
+- Update `imageCapture.targetRotation` from `DisplayManager.DisplayListener` (180° flips don't recreate).
+- Camera controller owns the capture executor; shut it down only after unbind and in-flight callbacks.
 - Flash via `imageCapture.flashMode` only when `cameraInfo.hasFlashUnit()`; torch stays off.
 
 ## Permission & Import (H-6)
-- Re-check `CAMERA` on every `ON_RESUME` (`LifecycleEventEffect`).
-- Denied with `shouldShowRequestPermissionRationale == false` after a request ⇒ CTA opens
-  `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`.
-- Import uses `PickVisualMedia.ImageOnly` and works without camera permission; it copies into a draft file first.
+- Re-check `CAMERA` on every `ON_RESUME` (`LifecycleEventEffect`). Denied with `shouldShowRequestPermissionRationale == false`
+  after a request ⇒ CTA opens `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`.
+- Import uses `PickVisualMedia.ImageOnly`, works without camera permission, shares the capture/import mutex, and runs
+  through `BoundedBitmapDecoder` to persist the bounded draft JPEG first.
 
 ## WYSIWYG Rendering & Timestamp (H-7, M-5, M-11)
 - `core.rendering.AnnotationRenderer.draw(canvas: android.graphics.Canvas, doc, widthPx, heightPx, stamp)` is the
   ONLY stroke/text/stamp renderer. Export draws on a bitmap canvas; Studio preview calls it inside
   `drawIntoCanvas { renderer.draw(it.nativeCanvas, …) }`.
 - All geometry/alpha/colors/contrast come from `AnnotationRenderSpec` (scale = `min(w, h) / 390f`); no copies in features.
-- The live text field uses `FontFamily(spec.typeface(option))` and spec-derived size/padding/radius.
-  Banned: `isFakeBoldText`; one static TTF registered under multiple weights.
-- Sketch: single tap draws a dot; arrows shorter than `spec.minArrowLengthPx` are dropped; badges ignore pointer
-  input while tool == SKETCH. Drag handlers end in `try/finally` so drag state always clears.
-- Timestamp value = snap/draft `createdAtMillis` (never `Date()` at save); pattern from
-  `DateFormat.getBestDateTimePattern(locale, …)` honoring `DateFormat.is24HourFormat(context)`; drawn live in preview.
+- Avoid hardware-vs-software `BlurMaskFilter` divergence on Neon Glow: render glow via layered alpha strokes or a
+  software-backed layer consistently across preview and export.
+- Inject one `FontProvider` (`res/font/*.ttf`) into both `AnnotationRenderer` and Studio's live text field
+  (`FontFamily(fontProvider.typeface(option))`). No duplicate mappers; banned: `isFakeBoldText` (enforced from P5).
+- Sketch: tap draws a dot; arrows shorter than `spec.minArrowLengthPx` are dropped; badges ignore pointer input while
+  tool == SKETCH. Drag handlers end in `try/finally` so drag state always clears.
+- Timestamp = snap/draft `createdAtMillis` (never `Date()` at save); pattern from `DateFormat.getBestDateTimePattern`
+  honoring `DateFormat.is24HourFormat(context)`; drawn live in preview.
 
 ## Thumbnails (H-4)
-- Coil 3 `AsyncImage` with the render `File` as model and explicit size. Each re-save writes a new UUID render file,
-  so the model changes and caches bust. No hand-rolled `LruCache`/`produceState` loaders. Never add `coil-network-*`.
+- Coil 3 `AsyncImage` (`coil-compose` only; never `coil-network-*`) with the render `File` as model and explicit size.
+  Each re-save writes a new UUID render file so caches bust. No hand-rolled `LruCache`/`produceState` loaders.
 
 ## MediaStore Export (C-7, M-6)
-- Export only on explicit Save: insert into `Pictures/SnapNote` with `IS_PENDING=1` → write → `IS_PENDING=0`;
-  any exception ⇒ `resolver.delete(uri)` + failure result. Access goes through an injectable `MediaStoreClient`.
-- Re-save overwrites the recorded `galleryUri` (mode `"wt"`, same pending cycle) when writable; otherwise insert new
-  and record it. "Saved to gallery" copy only on exporter success; in-app-only success uses distinct copy.
+- Export only on explicit Save via injectable `MediaStoreClient`:
+  - New row: insert into `Pictures/SnapNote` with `IS_PENDING=1` → write → `IS_PENDING=0`; any failure ⇒
+    `resolver.delete(uri)` + failure result.
+  - Existing `galleryUri`: overwrite when writable; if overwrite fails, NEVER delete the user's prior photo — fall back
+    to inserting a new row (or keep the old photo intact and report failure).
+- "Saved to gallery" copy only on exporter success; in-app-only success uses distinct copy.
 
 ## Share (M-3)
-- Share never writes MediaStore or Room. Share the stored render file; a dirty Studio renders to
-  `cacheDir/shared/<uuid>.jpg` on `@IoDispatcher`. Purge `cacheDir/shared` files older than 24 h at startup.
+- Share never writes MediaStore or Room. Share stored render file; dirty Studio renders to `cacheDir/shared/<uuid>.jpg`
+  on `@IoDispatcher`. Purge `cacheDir/shared` files > 24 h at startup.
 - Intent: `ACTION_SEND`, `image/jpeg`, `EXTRA_STREAM` + `ClipData.newRawUri`, `FLAG_GRANT_READ_URI_PERMISSION`,
-  wrapped in `createChooser`; `ActivityNotFoundException` ⇒ snackbar. FileProvider paths: `snaps/`, `shared/` only.
+  `createChooser`; `ActivityNotFoundException` ⇒ snackbar. FileProvider paths: `snaps/`, `shared/` only.

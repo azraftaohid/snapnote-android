@@ -22,9 +22,10 @@ description: "Load when editing AndroidManifest.xml, res/xml backup/data-extract
   `STORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD` are all present; otherwise an unsigned release still builds.
 
 ## Backup & Data Extraction (H-1)
-- `data_extraction_rules.xml` (`<cloud-backup>` and `<device-transfer>`) and `backup_rules.xml` (API 29–30) exclude
-  `domain="file" path="snaps/"`, `domain="file" path="drafts/"`, `domain="database" path="."`.
-- Only DataStore settings may be backed up. `BackupRulesTest` parses both XMLs and asserts every exclusion.
+- `data_extraction_rules.xml` (`<cloud-backup>` and `<device-transfer>`) and `backup_rules.xml` (API 29–30) MUST use
+  an explicit **allow-list**: `<include domain="file" path="datastore/" />` only (never a denylist).
+- Only DataStore settings may be backed up; photos, drafts, and Room databases are never included. `BackupRulesTest`
+  parses both XMLs and asserts the strict allow-list.
 
 ## R8 / Release
 - Release: `isMinifyEnabled = true`, `isShrinkResources = true`, `proguard-android-optimize.txt`.
@@ -34,14 +35,18 @@ description: "Load when editing AndroidManifest.xml, res/xml backup/data-extract
 - `./gradlew assembleRelease` must pass for any change to deps, manifest, DI, Room, NavKeys, or reflection.
 
 ## Edge-to-Edge & Insets (H-3, M-8)
+- Set a dark window background (`#0D0F14`) in `themes.xml` (P3) so system Light Mode never flashes white on cold start
+  before Compose draws.
 - `enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT), navigationBarStyle =
   SystemBarStyle.dark(Color.TRANSPARENT))`. The UI is always dark; never `SystemBarStyle.auto`.
-- Apply each inset once per screen: top bars `statusBarsPadding()` + `displayCutoutPadding()`; bottom docks
-  `navigationBarsPadding()` or `windowInsetsPadding(WindowInsets.safeDrawing)`, never both; editor `imePadding()`.
+- Apply each inset once per screen (in that screen's own phase): top bars `statusBarsPadding()` +
+  `displayCutoutPadding()`; bottom docks `navigationBarsPadding()` or `windowInsetsPadding(WindowInsets.safeDrawing)`,
+  never both; editor `imePadding()`.
 - Layouts must work in portrait and landscape down to `w320dp`; no orientation lock.
 - Adaptive icon `<monochrome>` is a single-color vector drawable, never a bitmap layer.
 
 ## Touch Targets & Accessibility (H-9, M-9)
+- Ship each screen's strings, insets, 48dp touch targets, and TalkBack semantics in the screen's own phase (P3–P6).
 - Every interactive element ≥ 48×48dp (`Modifier.minimumInteractiveComponentSize()` or explicit size); the visual
   ring may be smaller inside it. Verify with `assertTouchWidthIsAtLeast(48.dp)` / `assertTouchHeightIsAtLeast(48.dp)`.
 - A top bar never holds more actions than fit at 320dp; secondary actions (Settings, Clear All) go to an overflow menu.
@@ -54,7 +59,7 @@ description: "Load when editing AndroidManifest.xml, res/xml backup/data-extract
 
 ## Strings & Locale
 - All user-visible text in `res/values/strings.xml`; counts via `<plurals>`. Enum labels map to `@StringRes` in
-  `core.designsystem`; `core.model` holds no display strings.
+  `core.designsystem` immediately in P1; `core.model` holds no display strings.
 - Display dates via `DateFormat.getBestDateTimePattern(Locale.getDefault(), …)`; no `Locale.US` for user-facing text.
 - Delete unused resources (`purple_*`, `teal_*`, unused strings) when the owning phase touches them; Lint
   `UnusedResources` count may only shrink.
