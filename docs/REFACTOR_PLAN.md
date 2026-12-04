@@ -62,11 +62,11 @@ Tasks
 9. Remove dead `SDK_INT >= Q` branches in `saveToMediaStore` (now always true).
 
 Done
-- [ ] `./gradlew --version` reports Gradle 9.3.1; `gradlew` committed and executable.
-- [ ] `grep -rn "com.example\|aistudio\|google-services\|secrets\|in-process\|navigation-compose" app/ build.gradle.kts settings.gradle.kts gradle/ gradle.properties` → no hits.
-- [ ] `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` lists no `firebase`, `okhttp`, `retrofit`, `play-services`.
-- [ ] Release APK built with R8 (`app/build/outputs/mapping/release/mapping.txt` exists).
-- [ ] All 15 pre-existing tests + `ManifestPolicyTest` green.
+- [x] `./gradlew --version` reports Gradle 9.3.1; `gradlew` committed and executable.
+- [x] `grep -rn "com.example\|aistudio\|google-services\|secrets\|in-process\|navigation-compose" app/ build.gradle.kts settings.gradle.kts gradle/ gradle.properties` → no hits.
+- [x] `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` lists no `firebase`, `okhttp`, `retrofit`, `play-services`.
+- [x] Release APK built with R8 (`app/build/outputs/mapping/release/mapping.txt` exists).
+- [x] All 15 pre-existing tests + `ManifestPolicyTest` green.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….ManifestPolicyTest"`
 
