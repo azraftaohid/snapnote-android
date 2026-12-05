@@ -53,10 +53,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioCyan
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
-import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
-import me.azraftaohid.snapnote.ui.theme.StudioCyan
 import java.util.Locale
 import kotlin.math.abs
 
@@ -291,6 +291,7 @@ internal fun CameraPermissionCard(
     onRequestPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -298,21 +299,23 @@ internal fun CameraPermissionCard(
         border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.55f)),
         modifier =
             modifier
-                .widthIn(max = 320.dp)
-                .padding(horizontal = 24.dp)
+                .widthIn(max = if (compact) 360.dp else 320.dp)
+                .padding(horizontal = if (compact) 12.dp else 24.dp)
                 .testTag("camera_permission_card"),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(if (compact) 12.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.PhotoCamera,
-                contentDescription = null,
-                tint = StudioCyan,
-                modifier = Modifier.size(28.dp),
-            )
+            if (!compact) {
+                Icon(
+                    imageVector = Icons.Default.PhotoCamera,
+                    contentDescription = null,
+                    tint = StudioCyan,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
             Text(
                 text = stringResource(R.string.camera_permission_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -330,10 +333,14 @@ internal fun CameraPermissionCard(
                         },
                     ),
                 style = MaterialTheme.typography.bodyMedium,
+                fontSize = if (compact) 12.sp else 14.sp,
+                lineHeight = if (compact) 16.sp else 20.sp,
                 color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            if (!compact) {
+                Spacer(modifier = Modifier.height(2.dp))
+            }
             Button(
                 onClick = if (permanentlyDenied) onOpenAppSettings else onRequestPermission,
                 colors =
@@ -375,6 +382,7 @@ internal fun CameraPermissionCard(
 internal fun CameraBindErrorCard(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
+    compact: Boolean = false,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -382,21 +390,23 @@ internal fun CameraBindErrorCard(
         border = BorderStroke(1.dp, ShutterAmber.copy(alpha = 0.6f)),
         modifier =
             modifier
-                .widthIn(max = 320.dp)
-                .padding(horizontal = 24.dp)
+                .widthIn(max = if (compact) 360.dp else 320.dp)
+                .padding(horizontal = if (compact) 12.dp else 24.dp)
                 .testTag("camera_bind_error_card"),
     ) {
         Column(
-            modifier = Modifier.padding(16.dp),
+            modifier = Modifier.padding(if (compact) 12.dp else 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
         ) {
-            Icon(
-                imageVector = Icons.Default.ErrorOutline,
-                contentDescription = null,
-                tint = ShutterAmber,
-                modifier = Modifier.size(28.dp),
-            )
+            if (!compact) {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = null,
+                    tint = ShutterAmber,
+                    modifier = Modifier.size(28.dp),
+                )
+            }
             Text(
                 text = stringResource(R.string.camera_bind_error_title),
                 style = MaterialTheme.typography.titleMedium,
@@ -407,6 +417,8 @@ internal fun CameraBindErrorCard(
             Text(
                 text = stringResource(R.string.camera_bind_error_message),
                 style = MaterialTheme.typography.bodyMedium,
+                fontSize = if (compact) 12.sp else 14.sp,
+                lineHeight = if (compact) 16.sp else 20.sp,
                 color = Color.White.copy(alpha = 0.85f),
                 textAlign = TextAlign.Center,
             )

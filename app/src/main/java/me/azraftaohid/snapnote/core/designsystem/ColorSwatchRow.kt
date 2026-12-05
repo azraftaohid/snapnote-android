@@ -30,8 +30,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.ui.theme.AnnotationPalette
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 
 @StringRes
 fun annotationColorNameRes(colorArgb: Int): Int =

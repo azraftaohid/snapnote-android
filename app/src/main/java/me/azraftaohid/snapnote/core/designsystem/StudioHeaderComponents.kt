@@ -1,4 +1,4 @@
-package me.azraftaohid.snapnote.ui
+package me.azraftaohid.snapnote.core.designsystem
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -27,10 +27,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 
 /**
  * Shared studio circular icon button with a 42.dp visual obsidian ring centered inside a
@@ -45,36 +46,39 @@ fun StudioCircleIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     highlightBorder: Boolean = false,
-    iconTint: Color? = null
 ) {
-    val borderColor = when {
-        highlightBorder -> ShutterAmber.copy(alpha = 0.7f)
-        enabled -> Color.White.copy(alpha = 0.22f)
-        else -> Color.White.copy(alpha = 0.08f)
-    }
-    val resolvedTint = iconTint ?: if (enabled) Color.White else Color.White.copy(alpha = 0.28f)
+    val borderColor =
+        when {
+            highlightBorder -> ShutterAmber.copy(alpha = 0.7f)
+            enabled -> Color.White.copy(alpha = 0.22f)
+            else -> Color.White.copy(alpha = 0.08f)
+        }
+    val resolvedTint = if (enabled) Color.White else Color.White.copy(alpha = 0.28f)
 
     Box(
-        modifier = modifier
-            .size(48.dp)
-            .clip(CircleShape)
-            .clickable(enabled = enabled, onClick = onClick)
-            .testTag(testTag),
-        contentAlignment = Alignment.Center
+        modifier =
+            modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .semantics { this.contentDescription = contentDescription }
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .testTag(testTag),
+        contentAlignment = Alignment.Center,
     ) {
         Box(
-            modifier = Modifier
-                .requiredSize(42.dp)
-                .clip(CircleShape)
-                .background(ObsidianSurface, CircleShape)
-                .border(width = 1.dp, color = borderColor, shape = CircleShape),
-            contentAlignment = Alignment.Center
+            modifier =
+                Modifier
+                    .requiredSize(42.dp)
+                    .clip(CircleShape)
+                    .background(ObsidianSurface, CircleShape)
+                    .border(width = 1.dp, color = borderColor, shape = CircleShape),
+            contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
-                contentDescription = contentDescription,
+                contentDescription = null,
                 tint = resolvedTint,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(19.dp),
             )
         }
     }
@@ -86,39 +90,40 @@ fun StudioCircleIconButton(
 @Composable
 fun StudioScreenHeader(
     title: String,
-    subtitle: String? = null,
     backContentDescription: String,
     backButtonTestTag: String,
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
-    trailingAction: (@Composable () -> Unit)? = null
+    subtitle: String? = null,
 ) {
     Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .statusBarsPadding()
-            .displayCutoutPadding()
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-        contentAlignment = Alignment.Center
+        modifier =
+            modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .displayCutoutPadding()
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center,
     ) {
         Row(
-            modifier = Modifier
-                .widthIn(max = 640.dp)
-                .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+            modifier =
+                Modifier
+                    .widthIn(max = 640.dp)
+                    .fillMaxWidth(),
+            horizontalArrangement = Arrangement.Start,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f),
             ) {
                 StudioCircleIconButton(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = backContentDescription,
                     testTag = backButtonTestTag,
                     highlightBorder = true,
-                    onClick = onNavigateBack
+                    onClick = onNavigateBack,
                 )
 
                 Column(modifier = Modifier.weight(1f)) {
@@ -127,7 +132,7 @@ fun StudioScreenHeader(
                         style = MaterialTheme.typography.titleLarge,
                         color = MaterialTheme.colorScheme.onBackground,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (!subtitle.isNullOrBlank()) {
                         Text(
@@ -135,14 +140,10 @@ fun StudioScreenHeader(
                             style = MaterialTheme.typography.labelSmall,
                             color = ShutterAmber,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-            }
-
-            if (trailingAction != null) {
-                trailingAction()
             }
         }
     }

@@ -13,34 +13,40 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.swipeRight
-import me.azraftaohid.snapnote.feature.captures.CapturesSemantics
-import java.io.File
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.common.Clock
+import me.azraftaohid.snapnote.core.data.SettingsRepository
+import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
-import me.azraftaohid.snapnote.core.model.SavedSnapItem
 import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
-import me.azraftaohid.snapnote.data.SnapNoteRepository
+import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
+import me.azraftaohid.snapnote.core.rendering.TimestampFormatter
+import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import me.azraftaohid.snapnote.feature.camera.CameraBindState
 import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
+import me.azraftaohid.snapnote.feature.captures.CapturesSemantics
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -54,34 +60,48 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = HiltTestApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ExampleRobolectricTest {
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val grantCameraPermissionRule = object : ExternalResource() {
-        override fun before() {
-            val app = ApplicationProvider.getApplicationContext<Application>()
-            Shadows.shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+    val grantCameraPermissionRule =
+        object : ExternalResource() {
+            override fun before() {
+                val app = ApplicationProvider.getApplicationContext<Application>()
+                Shadows.shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+            }
         }
-    }
 
     @get:Rule(order = 2)
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
-    lateinit var snapNoteRepository: SnapNoteRepository
+    lateinit var snapRepository: SnapRepository
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
+    @Inject
+    lateinit var snapFileStore: SnapFileStore
+
+    @Inject
+    lateinit var annotationRenderer: AnnotationRenderer
+
+    @Inject
+    lateinit var timestampFormatter: TimestampFormatter
+
+    @Inject
+    lateinit var clock: Clock
 
     @Inject
     lateinit var fakeCameraController: FakeCameraSessionController
-
-    private fun repo(): SnapNoteRepository = snapNoteRepository
 
     private fun waitForCameraBound() {
         composeTestRule.waitForIdle()
@@ -102,47 +122,99 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
     }
 
+    private fun waitForRecentCapturesList() {
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("recent_captures_list").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.waitForIdle()
+    }
+
     @Before
     fun setUp() {
         hiltRule.inject()
         runBlocking {
-            repo().clearAllSavedSnaps()
-            repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
-            repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
+            snapRepository.clearAllSnaps()
+            settingsRepository.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+            settingsRepository.updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
         }
     }
 
     @After
-    fun tearDown() = runBlocking {
-        fakeCameraController.reset()
-        repo().clearAllSavedSnaps()
-        repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
-        repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
+    fun tearDown() {
+        runBlocking {
+            fakeCameraController.reset()
+            snapRepository.clearAllSnaps()
+            settingsRepository.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+            settingsRepository.updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
+        }
     }
 
-    private fun seedSnap(caption: String): SavedSnapItem = runBlocking {
+    private fun saveTestSnap(
+        base: Bitmap,
+        doc: AnnotationDoc,
+        caption: String,
+        stampTimestamp: Boolean,
+    ): Snap =
+        runBlocking {
+            val rendered =
+                annotationRenderer.renderToBitmap(
+                    baseBitmap = base,
+                    doc = doc,
+                    stamp = if (stampTimestamp) timestampFormatter.format(clock.nowMillis()) else null,
+                )
+            try {
+                val result =
+                    snapRepository.saveSnap(
+                        baseFileWriter = { out -> base.compress(Bitmap.CompressFormat.JPEG, 92, out) },
+                        renderFileWriter = { out -> rendered.compress(Bitmap.CompressFormat.JPEG, 94, out) },
+                        width = rendered.width,
+                        height = rendered.height,
+                        caption = caption,
+                        annotations = doc,
+                    )
+                (result as AppResult.Success).value
+            } finally {
+                rendered.recycle()
+            }
+        }
+
+    private fun seedSnap(caption: String): Snap {
         val base = Bitmap.createBitmap(320, 420, Bitmap.Config.ARGB_8888)
-        repo().renderAndSaveSnap(
-            baseBitmap = base,
-            strokes = listOf(
-                SketchStroke(
-                    id = "s_$caption",
-                    points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
-                    colorArgb = 0xFFFF8A2B.toInt(),
-                    strokeWidthDp = 6f,
-                    brushType = BrushType.INK_PEN
-                )
-            ),
-            textOverlays = listOf(
-                TextOverlayItem(
-                    id = "t_$caption",
-                    text = caption,
-                    normalizedX = 0.5f,
-                    normalizedY = 0.5f
-                )
-            ),
-            stampTimestamp = true
-        )
+        return try {
+            saveTestSnap(
+                base = base,
+                doc =
+                    AnnotationDoc(
+                        textOverlays =
+                            listOf(
+                                TextOverlayItem(
+                                    id = "t_$caption",
+                                    text = caption,
+                                    normalizedX = 0.5f,
+                                    normalizedY = 0.5f,
+                                ),
+                            ),
+                        strokes =
+                            listOf(
+                                SketchStroke(
+                                    id = "s_$caption",
+                                    points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
+                                    colorArgb = 0xFFFF8A2B.toInt(),
+                                    strokeWidthDp = 6f,
+                                    brushType = BrushType.INK_PEN,
+                                ),
+                            ),
+                    ),
+                caption = caption,
+                stampTimestamp = true,
+            )
+        } finally {
+            base.recycle()
+        }
     }
 
     @Test
@@ -164,7 +236,8 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("on_image_text_input").assertIsDisplayed()
 
         // 3. Type text directly onto the captured image
-        composeTestRule.onNodeWithTag("on_image_text_input")
+        composeTestRule
+            .onNodeWithTag("on_image_text_input")
             .performTextInput("Sunlit Espresso Corner")
         composeTestRule.waitForIdle()
 
@@ -176,33 +249,42 @@ class ExampleRobolectricTest {
 
     @Test
     fun recentCaptures_reEditingSnap_updatesDisplayedCardImageForSameSnapId() {
-        val base = Bitmap.createBitmap(320, 420, Bitmap.Config.ARGB_8888).apply {
-            eraseColor(android.graphics.Color.rgb(24, 48, 96))
-        }
-        val initialSnap = runBlocking {
-            repo().renderAndSaveSnap(
-                baseBitmap = base,
-                strokes = emptyList(),
-                textOverlays = listOf(
-                    TextOverlayItem(
-                        id = "t_initial",
-                        text = "Original Shot",
-                        normalizedX = 0.5f,
-                        normalizedY = 0.18f
-                    )
-                ),
-                stampTimestamp = false
-            )
-        }
+        val base =
+            Bitmap.createBitmap(320, 420, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.rgb(24, 48, 96))
+            }
+        val initialSnap =
+            try {
+                saveTestSnap(
+                    base = base,
+                    doc =
+                        AnnotationDoc(
+                            textOverlays =
+                                listOf(
+                                    TextOverlayItem(
+                                        id = "t_initial",
+                                        text = "Original Shot",
+                                        normalizedX = 0.5f,
+                                        normalizedY = 0.18f,
+                                    ),
+                                ),
+                        ),
+                    caption = "Original Shot",
+                    stampTimestamp = false,
+                )
+            } finally {
+                base.recycle()
+            }
         composeTestRule.waitForIdle()
 
         // 1. Open Recent Captures and wait for Coil AsyncImage to load initialSnap's render file
-        val initialRenderFileName = File(initialSnap.filePath).name
-        val initialRenderedBmp = BitmapFactory.decodeFile(initialSnap.filePath)
+        val initialRenderFileName = initialSnap.renderFile
+        val initialRenderedBmp =
+            BitmapFactory.decodeFile(snapFileStore.resolveSnapFile(initialSnap.renderFile).path)
         assertNotNull(initialRenderedBmp)
 
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForRecentCapturesList()
         composeTestRule.onNodeWithTag("saved_snap_card_${initialSnap.id}").assertIsDisplayed()
 
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -237,10 +319,11 @@ class ExampleRobolectricTest {
             }.getOrDefault(false)
         }
 
-        val updatedSnap = repo().savedSnaps.value.first { it.id == initialSnap.id }
-        val updatedRenderFileName = File(updatedSnap.filePath).name
+        val updatedSnap = runBlocking { snapRepository.snaps.first().first { it.id == initialSnap.id } }
+        val updatedRenderFileName = updatedSnap.renderFile
         assertTrue(updatedRenderFileName != initialRenderFileName)
-        val updatedRenderedBmp = BitmapFactory.decodeFile(updatedSnap.filePath)
+        val updatedRenderedBmp =
+            BitmapFactory.decodeFile(snapFileStore.resolveSnapFile(updatedSnap.renderFile).path)
         assertNotNull(updatedRenderedBmp)
         assertTrue(!initialRenderedBmp.sameAs(updatedRenderedBmp))
 
@@ -273,7 +356,7 @@ class ExampleRobolectricTest {
 
         // Open full-screen Recent Captures gallery
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForRecentCapturesList()
 
         composeTestRule.onNodeWithTag("recent_captures_list").assertIsDisplayed()
         composeTestRule.onNodeWithTag("saved_snap_card_${first.id}").assertIsDisplayed()
@@ -298,7 +381,7 @@ class ExampleRobolectricTest {
 
         // 1. Open Recent Captures from Camera
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForRecentCapturesList()
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
 
         // 2. Tap card -> Opens Annotation Studio with non-destructive layers
@@ -330,7 +413,7 @@ class ExampleRobolectricTest {
 
         // Open Recent Captures and tap Delete on the snap
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForRecentCapturesList()
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
 
         composeTestRule.onNodeWithTag("delete_snap_card_${snap.id}").performClick()
@@ -381,7 +464,7 @@ class ExampleRobolectricTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForRecentCapturesList()
 
         composeTestRule.onNodeWithText("1 SAVED PHOTO").assertIsDisplayed()
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
@@ -398,8 +481,10 @@ class ExampleRobolectricTest {
 
         // 1. Open Recent Captures and scroll down to the bottom item
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("recent_captures_list").performScrollToIndex(13)
+        waitForRecentCapturesList()
+        composeTestRule
+            .onNodeWithTag("recent_captures_list")
+            .performScrollToNode(hasTestTag("saved_snap_card_${oldestSnap.id}"))
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("saved_snap_card_${oldestSnap.id}").assertIsDisplayed()
 
@@ -436,8 +521,13 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("retake_photo_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
-
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithText("Brand New Top Capture").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.onNodeWithText("Brand New Top Capture").assertIsDisplayed()
     }
 
@@ -535,7 +625,7 @@ class ExampleRobolectricTest {
             }.getOrDefault(false)
         }
 
-        val savedSquare = repo().savedSnaps.value.first()
+        val savedSquare = runBlocking { snapRepository.snaps.first().first() }
         val squareRatio = savedSquare.width.toFloat() / savedSquare.height.toFloat()
         assertEquals(1f, squareRatio, 0.02f)
 

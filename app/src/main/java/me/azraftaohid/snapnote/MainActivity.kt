@@ -12,13 +12,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import dagger.hilt.android.AndroidEntryPoint
 import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
+import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 import me.azraftaohid.snapnote.feature.camera.CameraSessionController
 import me.azraftaohid.snapnote.navigation.SnapNoteNavHost
-import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
-import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
 import javax.inject.Inject
 
 @AndroidEntryPoint
@@ -43,7 +43,7 @@ class MainActivity : ComponentActivity() {
         )
         setContent {
             CompositionLocalProvider(LocalFontProvider provides fontProvider) {
-                MyApplicationTheme {
+                SnapNoteTheme {
                     Surface(
                         modifier = Modifier.fillMaxSize(),
                         color = ObsidianBackground,

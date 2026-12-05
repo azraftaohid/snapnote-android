@@ -37,6 +37,7 @@ import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
@@ -45,7 +46,6 @@ import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 import me.azraftaohid.snapnote.feature.camera.CameraBindState
 import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
-import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -188,7 +188,7 @@ class StudioScreenTest {
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 CompositionLocalProvider(LocalFontProvider provides fontProvider) {
-                    MyApplicationTheme {
+                    SnapNoteTheme {
                         BackHandler(enabled = true) {
                             // StudioRoute blocks back while isSaving; simulate exact guard
                         }
@@ -354,7 +354,7 @@ class StudioScreenTest {
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 CompositionLocalProvider(LocalFontProvider provides fontProvider) {
-                    MyApplicationTheme {
+                    SnapNoteTheme {
                         StudioScreen(
                             uiState =
                                 StudioUiState(

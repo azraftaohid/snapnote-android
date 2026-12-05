@@ -1,10 +1,9 @@
-package me.azraftaohid.snapnote.ui.theme
+package me.azraftaohid.snapnote.core.designsystem
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
-import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 

@@ -123,6 +123,9 @@ class ArchitectureBoundaryTest {
                 "toBitmap()",
                 "decodeResource(",
                 "isFakeBoldText",
+                "MyApplicationTheme",
+                "SnapNoteRepository",
+                "SnapNoteViewModel",
             )
         mainKotlinFiles().forEach { file ->
             file.readLines().forEachIndexed { idx, line ->
@@ -149,5 +152,37 @@ class ArchitectureBoundaryTest {
                 .map { it.path }
                 .toList()
         assertTrue("Unexpected stock sample assets: $sampleAssets", sampleAssets.isEmpty())
+    }
+
+    @Test
+    fun launcherIcons_monochromeIsVector_andNoPlaceholderColorsRemain() {
+        val resRoot =
+            listOf(File("src/main/res"), File("app/src/main/res"))
+                .firstOrNull { it.isDirectory }
+                ?: error("Could not locate src/main/res from ${File(".").absolutePath}")
+
+        val monochromeFile = File(resRoot, "drawable/ic_launcher_monochrome.xml")
+        assertTrue("Expected ${monochromeFile.path} to exist", monochromeFile.isFile)
+        val monochromeXml = monochromeFile.readText()
+        assertTrue("Monochrome icon must be a <vector> drawable", monochromeXml.contains("<vector"))
+        assertTrue("Monochrome icon must not wrap a bitmap/layer-list", !monochromeXml.contains("<layer-list"))
+        assertTrue("Monochrome icon must not reference raster images", !monochromeXml.contains("img_app_logo"))
+
+        listOf("mipmap-anydpi/ic_launcher.xml", "mipmap-anydpi/ic_launcher_round.xml").forEach { rel ->
+            val adaptiveFile = File(resRoot, rel)
+            assertTrue("Expected ${adaptiveFile.path} to exist", adaptiveFile.isFile)
+            val content = adaptiveFile.readText()
+            assertTrue(
+                "$rel must point <monochrome> to @drawable/ic_launcher_monochrome",
+                content.contains("""<monochrome android:drawable="@drawable/ic_launcher_monochrome" />"""),
+            )
+        }
+
+        val colorsFile = File(resRoot, "values/colors.xml")
+        if (colorsFile.isFile) {
+            val colorsText = colorsFile.readText()
+            assertTrue("Placeholder purple_* colors must be deleted", !colorsText.contains("purple_"))
+            assertTrue("Placeholder teal_* colors must be deleted", !colorsText.contains("teal_"))
+        }
     }
 }

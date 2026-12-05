@@ -29,7 +29,7 @@ import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
-import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -226,7 +226,7 @@ class CameraScreenTest {
     fun permanentlyDeniedPermission_shows48dpOpenSettingsCta() {
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                MyApplicationTheme {
+                SnapNoteTheme {
                     CameraScreen(
                         uiState =
                             CameraUiState(

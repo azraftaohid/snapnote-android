@@ -1,4 +1,4 @@
-package me.azraftaohid.snapnote.ui.theme
+package me.azraftaohid.snapnote.core.designsystem
 
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 
 private val SnapNoteDarkColorScheme =
@@ -31,7 +30,7 @@ private val SnapNoteDarkColorScheme =
     )
 
 @Composable
-fun MyApplicationTheme(content: @Composable () -> Unit) {
+fun SnapNoteTheme(content: @Composable () -> Unit) {
     val injectedProvider = LocalFontProvider.current
     val appContext = LocalContext.current.applicationContext
     val fontProvider = injectedProvider ?: remember(appContext) { FontProvider(appContext) }

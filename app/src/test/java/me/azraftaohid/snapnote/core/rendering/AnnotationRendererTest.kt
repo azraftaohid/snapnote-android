@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import androidx.test.core.app.ApplicationProvider
+import me.azraftaohid.snapnote.core.designsystem.AnnotationPalette
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
@@ -12,7 +13,6 @@ import me.azraftaohid.snapnote.core.model.SketchStroke
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
-import me.azraftaohid.snapnote.ui.theme.AnnotationPalette
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals

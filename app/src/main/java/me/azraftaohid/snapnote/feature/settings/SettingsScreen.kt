@@ -67,6 +67,11 @@ import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ColorSwatchRow
+import me.azraftaohid.snapnote.core.designsystem.CoralAlert
+import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -74,11 +79,6 @@ import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
-import me.azraftaohid.snapnote.ui.StudioScreenHeader
-import me.azraftaohid.snapnote.ui.theme.CoralAlert
-import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
-import me.azraftaohid.snapnote.ui.theme.ObsidianElevated
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 import kotlin.math.roundToInt
 
 @Composable
@@ -180,7 +180,12 @@ fun SettingsScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = navAndHorizontalCutout.calculateBottomPadding() + 8.dp),
+                modifier =
+                    Modifier.padding(
+                        start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection),
+                        end = navAndHorizontalCutout.calculateRightPadding(layoutDirection),
+                        bottom = navAndHorizontalCutout.calculateBottomPadding() + 8.dp,
+                    ),
             ) { data ->
                 Snackbar(
                     snackbarData = data,

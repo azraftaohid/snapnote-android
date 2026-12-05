@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.displayCutoutPadding
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -34,6 +36,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -85,10 +88,16 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ColorSwatchRow
+import me.azraftaohid.snapnote.core.designsystem.CoralAlert
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioCyan
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
@@ -98,11 +107,6 @@ import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderSpec
 import me.azraftaohid.snapnote.core.rendering.FontProvider
-import me.azraftaohid.snapnote.ui.theme.CoralAlert
-import me.azraftaohid.snapnote.ui.theme.ObsidianElevated
-import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
-import me.azraftaohid.snapnote.ui.theme.StudioCyan
 import kotlin.math.roundToInt
 
 /**
@@ -479,86 +483,181 @@ internal fun StudioBottomToolDock(
                 Spacer(modifier = Modifier.height(8.dp))
             }
 
+            StudioModeTabBar(
+                activeTool = uiState.activeTool,
+                isSaving = uiState.isSaving,
+                compact = false,
+                onSelectTool = onSelectTool,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun StudioSideToolDock(
+    uiState: StudioUiState,
+    fontProvider: FontProvider,
+    onSelectTool: (ActiveAnnotationTool) -> Unit,
+    onAddNewText: () -> Unit,
+    onSelectTextColor: (Int) -> Unit,
+    onSelectTextBgStyle: (TextBgStyle) -> Unit,
+    onSelectTextFont: (TextFontOption) -> Unit,
+    onChangeTextSize: (Float) -> Unit,
+    onTextSizeChangeFinished: () -> Unit,
+    onSelectBrushType: (BrushType) -> Unit,
+    onSelectBrushColor: (Int) -> Unit,
+    onChangeBrushWidth: (Float) -> Unit,
+) {
+    val sideInsets =
+        WindowInsets.navigationBars
+            .only(WindowInsetsSides.Bottom + WindowInsetsSides.End)
+            .union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
+            .union(WindowInsets.displayCutout.only(WindowInsetsSides.End + WindowInsetsSides.Bottom))
+
+    Surface(
+        color = ObsidianSurface,
+        tonalElevation = 8.dp,
+        shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+        modifier =
+            Modifier
+                .width(248.dp)
+                .fillMaxHeight()
+                .windowInsetsPadding(sideInsets),
+    ) {
+        Column(
+            modifier =
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            StudioModeTabBar(
+                activeTool = uiState.activeTool,
+                isSaving = uiState.isSaving,
+                compact = true,
+                onSelectTool = onSelectTool,
+            )
+
+            when (uiState.activeTool) {
+                ActiveAnnotationTool.TEXT -> {
+                    TextToolControlPanel(
+                        uiState = uiState,
+                        fontProvider = fontProvider,
+                        compactSidePanel = true,
+                        onAddNewText = onAddNewText,
+                        onSelectTextColor = onSelectTextColor,
+                        onSelectTextBgStyle = onSelectTextBgStyle,
+                        onSelectTextFont = onSelectTextFont,
+                        onChangeTextSize = onChangeTextSize,
+                        onTextSizeChangeFinished = onTextSizeChangeFinished,
+                    )
+                }
+
+                ActiveAnnotationTool.SKETCH -> {
+                    SketchToolControlPanel(
+                        uiState = uiState,
+                        compactSidePanel = true,
+                        onSelectBrushType = onSelectBrushType,
+                        onSelectBrushColor = onSelectBrushColor,
+                        onChangeBrushWidth = onChangeBrushWidth,
+                    )
+                }
+
+                ActiveAnnotationTool.NONE -> Unit
+            }
+        }
+    }
+}
+
+@Composable
+private fun StudioModeTabBar(
+    activeTool: ActiveAnnotationTool,
+    isSaving: Boolean,
+    compact: Boolean,
+    onSelectTool: (ActiveAnnotationTool) -> Unit,
+) {
+    Row(
+        modifier =
+            Modifier
+                .fillMaxWidth()
+                .widthIn(max = 460.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(ObsidianElevated)
+                .padding(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        val isTextActive = activeTool == ActiveAnnotationTool.TEXT
+        val isSketchActive = activeTool == ActiveAnnotationTool.SKETCH
+
+        Box(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isTextActive) ShutterAmber else Color.Transparent)
+                    .clickable(
+                        enabled = !isSaving,
+                        role = Role.Tab,
+                        onClick = { onSelectTool(ActiveAnnotationTool.TEXT) },
+                    ).testTag("mode_tab_text"),
+            contentAlignment = Alignment.Center,
+        ) {
             Row(
-                modifier =
-                    Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 460.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(ObsidianElevated)
-                        .padding(4.dp),
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+                modifier = Modifier.padding(horizontal = if (compact) 6.dp else 8.dp),
             ) {
-                val isTextActive = uiState.activeTool == ActiveAnnotationTool.TEXT
-                val isSketchActive = uiState.activeTool == ActiveAnnotationTool.SKETCH
+                Icon(
+                    imageVector = Icons.Default.TextFields,
+                    contentDescription = null,
+                    tint = if (isTextActive) Color(0xFF140B00) else Color.White,
+                    modifier = Modifier.size(if (compact) 16.dp else 20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.studio_mode_direct_text),
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+                    color = if (isTextActive) Color(0xFF140B00) else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
 
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isTextActive) ShutterAmber else Color.Transparent)
-                            .clickable(
-                                enabled = !uiState.isSaving,
-                                role = Role.Tab,
-                                onClick = { onSelectTool(ActiveAnnotationTool.TEXT) },
-                            ).testTag("mode_tab_text"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.TextFields,
-                            contentDescription = null,
-                            tint = if (isTextActive) Color(0xFF140B00) else Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.studio_mode_direct_text),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isTextActive) Color(0xFF140B00) else Color.White,
-                            maxLines = 1,
-                        )
-                    }
-                }
-
-                Box(
-                    modifier =
-                        Modifier
-                            .weight(1f)
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(if (isSketchActive) StudioCyan else Color.Transparent)
-                            .clickable(
-                                enabled = !uiState.isSaving,
-                                role = Role.Tab,
-                                onClick = { onSelectTool(ActiveAnnotationTool.SKETCH) },
-                            ).testTag("mode_tab_sketch"),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Brush,
-                            contentDescription = null,
-                            tint = if (isSketchActive) Color(0xFF001E2C) else Color.White,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Text(
-                            text = stringResource(R.string.studio_mode_freehand_sketch),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (isSketchActive) Color(0xFF001E2C) else Color.White,
-                            maxLines = 1,
-                        )
-                    }
-                }
+        Box(
+            modifier =
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isSketchActive) StudioCyan else Color.Transparent)
+                    .clickable(
+                        enabled = !isSaving,
+                        role = Role.Tab,
+                        onClick = { onSelectTool(ActiveAnnotationTool.SKETCH) },
+                    ).testTag("mode_tab_sketch"),
+            contentAlignment = Alignment.Center,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
+                modifier = Modifier.padding(horizontal = if (compact) 6.dp else 8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Brush,
+                    contentDescription = null,
+                    tint = if (isSketchActive) Color(0xFF001E2C) else Color.White,
+                    modifier = Modifier.size(if (compact) 16.dp else 20.dp),
+                )
+                Text(
+                    text = stringResource(R.string.studio_mode_freehand_sketch),
+                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
+                    color = if (isSketchActive) Color(0xFF001E2C) else Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -574,6 +673,7 @@ private fun TextToolControlPanel(
     onSelectTextFont: (TextFontOption) -> Unit,
     onChangeTextSize: (Float) -> Unit,
     onTextSizeChangeFinished: () -> Unit,
+    compactSidePanel: Boolean = false,
 ) {
     Column(
         modifier =
@@ -669,50 +769,82 @@ private fun TextToolControlPanel(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ColorSwatchRow(
-                    selectedColorArgb = uiState.pendingTextColorArgb,
-                    onSelectColor = onSelectTextColor,
-                    tagPrefix = "editor_text_color",
-                )
-            }
-            val sizeSliderCd = stringResource(R.string.studio_text_size_slider_cd)
+        if (compactSidePanel) {
+            ColorSwatchRow(
+                selectedColorArgb = uiState.pendingTextColorArgb,
+                onSelectColor = onSelectTextColor,
+                tagPrefix = "editor_text_color",
+            )
+            TextSizeSliderRow(
+                textSizeSp = uiState.pendingTextSizeSp,
+                enabled = !uiState.isSaving,
+                onChangeTextSize = onChangeTextSize,
+                onTextSizeChangeFinished = onTextSizeChangeFinished,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.width(120.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.studio_text_size_value_format,
-                            uiState.pendingTextSizeSp.roundToInt(),
-                        ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ShutterAmber,
-                )
-                Slider(
-                    value = uiState.pendingTextSizeSp,
-                    onValueChange = onChangeTextSize,
-                    onValueChangeFinished = onTextSizeChangeFinished,
+                Box(modifier = Modifier.weight(1f)) {
+                    ColorSwatchRow(
+                        selectedColorArgb = uiState.pendingTextColorArgb,
+                        onSelectColor = onSelectTextColor,
+                        tagPrefix = "editor_text_color",
+                    )
+                }
+                TextSizeSliderRow(
+                    textSizeSp = uiState.pendingTextSizeSp,
                     enabled = !uiState.isSaving,
-                    valueRange = AnnotationRenderSpec.TEXT_MIN_FONT_SIZE_SP..AnnotationRenderSpec.TEXT_MAX_FONT_SIZE_SP,
-                    colors =
-                        SliderDefaults.colors(
-                            thumbColor = ShutterAmber,
-                            activeTrackColor = ShutterAmber,
-                        ),
-                    modifier =
-                        Modifier
-                            .semantics { contentDescription = sizeSliderCd }
-                            .testTag("editor_text_size_slider"),
+                    onChangeTextSize = onChangeTextSize,
+                    onTextSizeChangeFinished = onTextSizeChangeFinished,
+                    modifier = Modifier.width(120.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun TextSizeSliderRow(
+    textSizeSp: Float,
+    enabled: Boolean,
+    onChangeTextSize: (Float) -> Unit,
+    onTextSizeChangeFinished: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val sizeSliderCd = stringResource(R.string.studio_text_size_slider_cd)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        Text(
+            text =
+                stringResource(
+                    R.string.studio_text_size_value_format,
+                    textSizeSp.roundToInt(),
+                ),
+            style = MaterialTheme.typography.labelSmall,
+            color = ShutterAmber,
+        )
+        Slider(
+            value = textSizeSp,
+            onValueChange = onChangeTextSize,
+            onValueChangeFinished = onTextSizeChangeFinished,
+            enabled = enabled,
+            valueRange = AnnotationRenderSpec.TEXT_MIN_FONT_SIZE_SP..AnnotationRenderSpec.TEXT_MAX_FONT_SIZE_SP,
+            colors =
+                SliderDefaults.colors(
+                    thumbColor = ShutterAmber,
+                    activeTrackColor = ShutterAmber,
+                ),
+            modifier =
+                Modifier
+                    .semantics { contentDescription = sizeSliderCd }
+                    .testTag("editor_text_size_slider"),
+        )
     }
 }
 
@@ -722,6 +854,7 @@ private fun SketchToolControlPanel(
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
     onChangeBrushWidth: (Float) -> Unit,
+    compactSidePanel: Boolean = false,
 ) {
     Column(
         modifier =
@@ -758,49 +891,78 @@ private fun SketchToolControlPanel(
             }
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Box(modifier = Modifier.weight(1f)) {
-                ColorSwatchRow(
-                    selectedColorArgb = uiState.brushColorArgb,
-                    onSelectColor = onSelectBrushColor,
-                    tagPrefix = "editor_brush_color",
-                )
-            }
-            val widthSliderCd = stringResource(R.string.studio_brush_width_slider_cd)
+        if (compactSidePanel) {
+            ColorSwatchRow(
+                selectedColorArgb = uiState.brushColorArgb,
+                onSelectColor = onSelectBrushColor,
+                tagPrefix = "editor_brush_color",
+            )
+            BrushWidthSliderRow(
+                brushWidthDp = uiState.brushWidthDp,
+                enabled = !uiState.isSaving,
+                onChangeBrushWidth = onChangeBrushWidth,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        } else {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.width(120.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Text(
-                    text =
-                        stringResource(
-                            R.string.studio_brush_width_value_format,
-                            uiState.brushWidthDp.roundToInt(),
-                        ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StudioCyan,
-                )
-                Slider(
-                    value = uiState.brushWidthDp,
-                    onValueChange = onChangeBrushWidth,
+                Box(modifier = Modifier.weight(1f)) {
+                    ColorSwatchRow(
+                        selectedColorArgb = uiState.brushColorArgb,
+                        onSelectColor = onSelectBrushColor,
+                        tagPrefix = "editor_brush_color",
+                    )
+                }
+                BrushWidthSliderRow(
+                    brushWidthDp = uiState.brushWidthDp,
                     enabled = !uiState.isSaving,
-                    valueRange = AnnotationRenderSpec.BRUSH_MIN_WIDTH_DP..AnnotationRenderSpec.BRUSH_MAX_WIDTH_DP,
-                    colors =
-                        SliderDefaults.colors(
-                            thumbColor = StudioCyan,
-                            activeTrackColor = StudioCyan,
-                        ),
-                    modifier =
-                        Modifier
-                            .semantics { contentDescription = widthSliderCd }
-                            .testTag("editor_brush_width_slider"),
+                    onChangeBrushWidth = onChangeBrushWidth,
+                    modifier = Modifier.width(120.dp),
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BrushWidthSliderRow(
+    brushWidthDp: Float,
+    enabled: Boolean,
+    onChangeBrushWidth: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val widthSliderCd = stringResource(R.string.studio_brush_width_slider_cd)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier,
+    ) {
+        Text(
+            text =
+                stringResource(
+                    R.string.studio_brush_width_value_format,
+                    brushWidthDp.roundToInt(),
+                ),
+            style = MaterialTheme.typography.labelSmall,
+            color = StudioCyan,
+        )
+        Slider(
+            value = brushWidthDp,
+            onValueChange = onChangeBrushWidth,
+            enabled = enabled,
+            valueRange = AnnotationRenderSpec.BRUSH_MIN_WIDTH_DP..AnnotationRenderSpec.BRUSH_MAX_WIDTH_DP,
+            colors =
+                SliderDefaults.colors(
+                    thumbColor = StudioCyan,
+                    activeTrackColor = StudioCyan,
+                ),
+            modifier =
+                Modifier
+                    .semantics { contentDescription = widthSliderCd }
+                    .testTag("editor_brush_width_slider"),
+        )
     }
 }
 

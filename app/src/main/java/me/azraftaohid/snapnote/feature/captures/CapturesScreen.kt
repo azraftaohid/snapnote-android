@@ -29,8 +29,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.PhotoCamera
@@ -82,12 +84,12 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
-import me.azraftaohid.snapnote.ui.StudioScreenHeader
-import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
-import me.azraftaohid.snapnote.ui.theme.ObsidianElevated
-import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 import java.io.File
 
 object CapturesSemantics {
@@ -235,7 +237,12 @@ fun CapturesScreen(
         snackbarHost = {
             SnackbarHost(
                 hostState = snackbarHostState,
-                modifier = Modifier.padding(bottom = navAndHorizontalCutout.calculateBottomPadding() + 8.dp),
+                modifier =
+                    Modifier.padding(
+                        start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection),
+                        end = navAndHorizontalCutout.calculateRightPadding(layoutDirection),
+                        bottom = navAndHorizontalCutout.calculateBottomPadding() + 8.dp,
+                    ),
             ) { data ->
                 Snackbar(
                     snackbarData = data,
@@ -320,9 +327,11 @@ private fun CapturesEmptyState(
             Modifier
                 .fillMaxSize()
                 .padding(top = innerTopPadding)
+                .verticalScroll(rememberScrollState())
                 .padding(
                     start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 24.dp,
                     end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 24.dp,
+                    top = 12.dp,
                     bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
                 ),
         contentAlignment = Alignment.Center,

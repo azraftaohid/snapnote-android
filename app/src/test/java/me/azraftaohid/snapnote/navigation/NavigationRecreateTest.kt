@@ -16,12 +16,16 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
+import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.data.SettingsRepository
+import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.SketchStroke
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
-import me.azraftaohid.snapnote.data.SnapNoteRepository
+import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.feature.camera.CameraBindState
 import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
 import org.junit.After
@@ -59,7 +63,13 @@ class NavigationRecreateTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
-    lateinit var snapNoteRepository: SnapNoteRepository
+    lateinit var snapRepository: SnapRepository
+
+    @Inject
+    lateinit var settingsRepository: SettingsRepository
+
+    @Inject
+    lateinit var annotationRenderer: AnnotationRenderer
 
     @Inject
     lateinit var fakeCameraController: FakeCameraSessionController
@@ -68,47 +78,63 @@ class NavigationRecreateTest {
     fun setUp() {
         hiltRule.inject()
         runBlocking {
-            snapNoteRepository.clearAllSavedSnaps()
-            snapNoteRepository.resetSettingsToDefaults()
+            snapRepository.clearAllSnaps()
+            settingsRepository.resetToDefaults()
         }
     }
 
     @After
-    fun tearDown() =
+    fun tearDown() {
         runBlocking {
             fakeCameraController.reset()
-            snapNoteRepository.clearAllSavedSnaps()
-            snapNoteRepository.resetSettingsToDefaults()
+            snapRepository.clearAllSnaps()
+            settingsRepository.resetToDefaults()
         }
+    }
 
     @Test
     fun backStack_cameraCapturesStudioSettings_survivesRecreateAndPopsInOrder() {
         val snap =
             runBlocking {
                 val base = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
-                snapNoteRepository.renderAndSaveSnap(
-                    baseBitmap = base,
-                    strokes =
-                        listOf(
-                            SketchStroke(
-                                id = "s1",
-                                points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
-                                colorArgb = 0xFFFF8A2B.toInt(),
-                                strokeWidthDp = 6f,
-                                brushType = BrushType.INK_PEN,
+                val doc =
+                    AnnotationDoc(
+                        textOverlays =
+                            listOf(
+                                TextOverlayItem(
+                                    id = "t1",
+                                    text = "Recreate Test",
+                                    normalizedX = 0.5f,
+                                    normalizedY = 0.5f,
+                                ),
                             ),
-                        ),
-                    textOverlays =
-                        listOf(
-                            TextOverlayItem(
-                                id = "t1",
-                                text = "Recreate Test",
-                                normalizedX = 0.5f,
-                                normalizedY = 0.5f,
+                        strokes =
+                            listOf(
+                                SketchStroke(
+                                    id = "s1",
+                                    points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
+                                    colorArgb = 0xFFFF8A2B.toInt(),
+                                    strokeWidthDp = 6f,
+                                    brushType = BrushType.INK_PEN,
+                                ),
                             ),
-                        ),
-                    stampTimestamp = false,
-                )
+                    )
+                val rendered = annotationRenderer.renderToBitmap(baseBitmap = base, doc = doc, stamp = null)
+                try {
+                    val result =
+                        snapRepository.saveSnap(
+                            baseFileWriter = { out -> base.compress(Bitmap.CompressFormat.JPEG, 90, out) },
+                            renderFileWriter = { out -> rendered.compress(Bitmap.CompressFormat.JPEG, 92, out) },
+                            width = rendered.width,
+                            height = rendered.height,
+                            caption = "Recreate Test",
+                            annotations = doc,
+                        )
+                    (result as AppResult.Success).value
+                } finally {
+                    rendered.recycle()
+                    base.recycle()
+                }
             }
         composeTestRule.waitForIdle()
 
@@ -160,7 +186,7 @@ class NavigationRecreateTest {
     @Test
     fun studio_backDismissesActiveTextEditBeforePoppingToCamera() {
         runBlocking {
-            snapNoteRepository.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
+            settingsRepository.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
         }
         composeTestRule.waitForIdle()
 

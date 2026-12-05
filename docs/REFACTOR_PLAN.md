@@ -283,9 +283,9 @@ Tasks
 5. Re-verify R8 release build (`assembleRelease`, no unjustified keep rules).
 
 Done
-- [ ] Zero ktlint legacy exclusions and zero Lint ignores/baselines; `./gradlew ktlintCheck lintRelease` green.
-- [ ] Every screen passes `recreate()` + 48dp + landscape (`qualifiers = "land"`) tests.
-- [ ] `./gradlew assembleRelease` succeeds with R8 minification & resource shrinking.
+- [x] Zero ktlint legacy exclusions and zero Lint ignores/baselines; `./gradlew ktlintCheck lintRelease` green.
+- [x] Every screen passes `recreate()` + 48dp + landscape (`qualifiers = "land"`) tests.
+- [x] `./gradlew assembleRelease` succeeds with R8 minification & resource shrinking.
 - [ ] Manual release smoke checklist (device, reported separately): capture, import, annotate, rotate mid-edit, save, re-edit, share, delete/undo, Clear All Snaps, TalkBack pass.
 
 Verify: `G` · `./gradlew lintRelease` · `./gradlew testDebugUnitTest --tests "….ArchitectureBoundaryTest"`

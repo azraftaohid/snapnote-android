@@ -43,6 +43,7 @@ import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -51,7 +52,6 @@ import me.azraftaohid.snapnote.core.model.SketchStroke
 import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
-import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -178,7 +178,7 @@ class CapturesScreenTest {
 
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                MyApplicationTheme {
+                SnapNoteTheme {
                     CapturesRoute(
                         listState = rememberLazyListState(),
                         shareIntentFactory = shareIntentFactory,
@@ -299,7 +299,7 @@ class CapturesScreenTest {
                     override fun startActivity(intent: Intent?) = throw ActivityNotFoundException("No app")
                 }
             activity.setContent {
-                MyApplicationTheme {
+                SnapNoteTheme {
                     CompositionLocalProvider(LocalContext provides failingContext) {
                         CapturesRoute(
                             listState = rememberLazyListState(),

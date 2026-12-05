@@ -16,12 +16,12 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
-import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -63,7 +63,7 @@ class StudioCompactTopBarTest {
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 CompositionLocalProvider(LocalFontProvider provides fontProvider) {
-                    MyApplicationTheme {
+                    SnapNoteTheme {
                         StudioScreen(
                             uiState =
                                 StudioUiState(

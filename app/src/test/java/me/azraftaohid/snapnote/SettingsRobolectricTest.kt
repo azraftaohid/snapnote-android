@@ -14,9 +14,9 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
-import me.azraftaohid.snapnote.data.SnapNoteRepository
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -38,9 +38,7 @@ class SettingsRobolectricTest {
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
-    lateinit var snapNoteRepository: SnapNoteRepository
-
-    private fun repo(): SnapNoteRepository = snapNoteRepository
+    lateinit var settingsRepository: SettingsRepository
 
     private fun openSettingsFromCamera() {
         composeTestRule.waitForIdle()
@@ -53,15 +51,16 @@ class SettingsRobolectricTest {
     fun setUp() {
         hiltRule.inject()
         runBlocking {
-            repo().resetSettingsToDefaults()
+            settingsRepository.resetToDefaults()
         }
     }
 
     @After
-    fun tearDown() =
+    fun tearDown() {
         runBlocking {
-            repo().resetSettingsToDefaults()
+            settingsRepository.resetToDefaults()
         }
+    }
 
     @Test
     fun settings_headerAndCleanSectionTitles_omitNumberedKickersAndTopResetButton() {
@@ -120,7 +119,7 @@ class SettingsRobolectricTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Reset all settings?").assertDoesNotExist()
         runBlocking {
-            assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, repo().settingsFlow.first().postCaptureBehavior)
+            assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, settingsRepository.settings.first().postCaptureBehavior)
         }
 
         // Open dialog again and confirm reset
@@ -129,14 +128,14 @@ class SettingsRobolectricTest {
         composeTestRule.onNodeWithTag("confirm_reset_settings_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 3_000) {
             runBlocking {
-                repo().settingsFlow.first().postCaptureBehavior == PostCaptureBehavior.INSTANT_TEXT
+                settingsRepository.settings.first().postCaptureBehavior == PostCaptureBehavior.INSTANT_TEXT
             }
         }
 
         // Confirmation snackbar appears and setting returns to INSTANT_TEXT
         composeTestRule.onNodeWithText("Settings restored to defaults").assertIsDisplayed()
         runBlocking {
-            assertEquals(PostCaptureBehavior.INSTANT_TEXT, repo().settingsFlow.first().postCaptureBehavior)
+            assertEquals(PostCaptureBehavior.INSTANT_TEXT, settingsRepository.settings.first().postCaptureBehavior)
         }
     }
 
@@ -158,7 +157,7 @@ class SettingsRobolectricTest {
             }.getOrDefault(false)
         }
         runBlocking {
-            assertEquals(CameraAspectRatio.RATIO_16_9, repo().settingsFlow.first().cameraAspectRatio)
+            assertEquals(CameraAspectRatio.RATIO_16_9, settingsRepository.settings.first().cameraAspectRatio)
         }
 
         // Reset to Defaults restores 4:3
@@ -170,7 +169,7 @@ class SettingsRobolectricTest {
         composeTestRule.waitForIdle()
 
         runBlocking {
-            assertEquals(CameraAspectRatio.RATIO_4_3, repo().settingsFlow.first().cameraAspectRatio)
+            assertEquals(CameraAspectRatio.RATIO_4_3, settingsRepository.settings.first().cameraAspectRatio)
         }
     }
 }

@@ -19,7 +19,6 @@
     <string name="import_from_gallery">Import Photo</string>
     <string name="capture_photo">Capture Photo</string>
     <string name="switch_camera">Switch Camera Lens</string>
-    <string name="toggle_flash">Toggle Flash</string>
     <string name="flash_mode_off_cd">Flash off</string>
     <string name="flash_mode_on_cd">Flash on</string>
     <string name="flash_mode_auto_cd">Flash auto</string>
@@ -30,7 +29,6 @@
     <string name="aspect_ratio_cd_format">Aspect ratio %1$s</string>
     <string name="aspect_ratio_status_format">RATIO: %1$s</string>
     <string name="settings_aspect_ratio_label">Aspect Ratio</string>
-    <string name="toggle_grid">Toggle Composition Grid</string>
     <string name="open_settings">Open Settings</string>
     <string name="open_gallery_drawer">Recent Captures</string>
     <string name="back_to_camera">Back to Camera</string>
@@ -39,13 +37,9 @@
     <string name="snap_deleted_snackbar">Snap removed • Gallery copy kept</string>
     <string name="undo_delete_action">UNDO</string>
     <string name="error_open_snap_failed">Couldn\'t open this photo — the file may have been removed.</string>
-    <string name="mode_instant_text">Instant Text</string>
-    <string name="mode_freehand_sketch">Freehand Sketch</string>
-    <string name="mode_ask_every_time">Choose After Capture</string>
     <string name="placeholder_type_on_photo">Type caption or note directly on photo…</string>
     <string name="done_editing_text">Done</string>
     <string name="add_text_layer">Add Text</string>
-    <string name="draw_tool">Sketch</string>
     <string name="undo_action">Undo</string>
     <string name="redo_action">Redo</string>
     <string name="clear_annotations">Clear All</string>
@@ -128,7 +122,6 @@
     <string name="camera_bind_error_message">Couldn\'t start the camera right now. Try again or import a photo from your gallery.</string>
     <string name="camera_retry_action">Retry</string>
     <string name="capturing_photo_state">Capturing photo</string>
-    <string name="importing_photo_state">Importing photo</string>
     <string name="camera_capture_failed_snackbar">Couldn\'t capture photo. Please try again.</string>
     <string name="camera_import_failed_snackbar">Couldn\'t import that photo. Please choose another image.</string>
     <string name="camera_open_settings_failed_snackbar">Couldn\'t open system app settings.</string>

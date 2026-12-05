@@ -40,12 +40,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.descriptionRes
 import me.azraftaohid.snapnote.core.designsystem.titleRes
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
-import me.azraftaohid.snapnote.ui.theme.ObsidianElevated
-import me.azraftaohid.snapnote.ui.theme.ObsidianSurface
-import me.azraftaohid.snapnote.ui.theme.ShutterAmber
 
 @Composable
 internal fun SettingsSectionCard(

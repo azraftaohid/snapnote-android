@@ -1,4 +1,4 @@
-package me.azraftaohid.snapnote.ui.theme
+package me.azraftaohid.snapnote.core.designsystem
 
 import androidx.compose.ui.graphics.Color
 
@@ -22,13 +22,14 @@ val TextPrimaryDark = Color(0xFFF5F7FA)
 val TextSecondaryDark = Color(0xFFA6B0C3)
 val TextMutedDark = Color(0xFF6E788C)
 
-val AnnotationPalette = listOf(
-    0xFFFFFFFF.toInt(), // Crisp White
-    0xFFFF8A2B.toInt(), // Leica Amber
-    0xFFFFE600.toInt(), // Street Yellow
-    0xFF38BDF8.toInt(), // Cyan Blueprint
-    0xFF2DD4BF.toInt(), // Neo Mint
-    0xFFFF4D6D.toInt(), // Crimson Rose
-    0xFFA855F7.toInt(), // Electric Violet
-    0xFF111318.toInt()  // Ink Black
-)
+val AnnotationPalette =
+    listOf(
+        0xFFFFFFFF.toInt(), // Crisp White
+        0xFFFF8A2B.toInt(), // Leica Amber
+        0xFFFFE600.toInt(), // Street Yellow
+        0xFF38BDF8.toInt(), // Cyan Blueprint
+        0xFF2DD4BF.toInt(), // Neo Mint
+        0xFFFF4D6D.toInt(), // Crimson Rose
+        0xFFA855F7.toInt(), // Electric Violet
+        0xFF111318.toInt(), // Ink Black
+    )

@@ -107,20 +107,6 @@ data class SnapNoteSettings(
     val showWorkflowHints: Boolean = false,
 )
 
-data class SavedSnapItem(
-    val id: String,
-    val filePath: String,
-    val baseFilePath: String = "",
-    val createdAtMillis: Long,
-    val primaryCaption: String,
-    val textLayerCount: Int,
-    val strokeCount: Int,
-    val width: Int,
-    val height: Int,
-    val textOverlays: List<TextOverlayItem> = emptyList(),
-    val strokes: List<SketchStroke> = emptyList(),
-)
-
 data class AnnotationDoc(
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val strokes: List<SketchStroke> = emptyList(),

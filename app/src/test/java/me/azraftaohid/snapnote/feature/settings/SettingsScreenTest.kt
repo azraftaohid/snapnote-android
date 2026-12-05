@@ -196,7 +196,7 @@ class SettingsScreenTest {
 
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                me.azraftaohid.snapnote.ui.theme.MyApplicationTheme {
+                me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme {
                     SettingsScreen(
                         uiState = SettingsUiState(),
                         onNavigateBack = {},
