@@ -3,6 +3,7 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.kotlin.compose)
+  alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.ktlint)
   alias(libs.plugins.ksp)
   alias(libs.plugins.hilt.android)
@@ -92,8 +93,6 @@ ktlint {
   android.set(true)
   filter {
     // Legacy file-path exclusions only (shrink each phase; remove completely in P7).
-    exclude("me/azraftaohid/snapnote/MainActivity.kt")
-    exclude("me/azraftaohid/snapnote/SettingsActivity.kt")
     exclude("me/azraftaohid/snapnote/data/SnapNoteRepository.kt")
     exclude("me/azraftaohid/snapnote/ui/AnnotationStudioScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/CameraViewfinderScreen.kt")
@@ -105,7 +104,6 @@ ktlint {
     exclude("me/azraftaohid/snapnote/ui/theme/Type.kt")
     exclude("me/azraftaohid/snapnote/ExampleRobolectricTest.kt")
     exclude("me/azraftaohid/snapnote/ExampleUnitTest.kt")
-    exclude("me/azraftaohid/snapnote/SettingsRobolectricTest.kt")
     exclude("me/azraftaohid/snapnote/ExampleInstrumentedTest.kt")
   }
 }
@@ -125,14 +123,19 @@ dependencies {
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.lifecycle.viewmodel.navigation3)
+  implementation(libs.androidx.navigation3.runtime)
+  implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
   implementation(libs.hilt.android)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
+  implementation(libs.kotlinx.serialization.core)
 
   ksp(libs.androidx.room.compiler)
   ksp(libs.hilt.compiler)

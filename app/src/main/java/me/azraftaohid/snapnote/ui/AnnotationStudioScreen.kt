@@ -112,7 +112,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import me.azraftaohid.snapnote.ColorSwatchRow
+import me.azraftaohid.snapnote.core.designsystem.ColorSwatchRow
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily

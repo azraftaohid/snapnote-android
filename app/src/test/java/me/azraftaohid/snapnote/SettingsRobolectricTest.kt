@@ -1,6 +1,5 @@
 package me.azraftaohid.snapnote
 
-import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
@@ -13,12 +12,11 @@ import androidx.compose.ui.test.performScrollToNode
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
-import javax.inject.Inject
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.data.SnapNoteRepository
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Before
@@ -27,22 +25,29 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = HiltTestApplication::class)
 class SettingsRobolectricTest {
-
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
-    val composeTestRule = createAndroidComposeRule<SettingsActivity>()
+    val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var snapNoteRepository: SnapNoteRepository
 
     private fun repo(): SnapNoteRepository = snapNoteRepository
+
+    private fun openSettingsFromCamera() {
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("open_settings_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("settings_list").assertIsDisplayed()
+    }
 
     @Before
     fun setUp() {
@@ -53,13 +58,14 @@ class SettingsRobolectricTest {
     }
 
     @After
-    fun tearDown() = runBlocking {
-        repo().resetSettingsToDefaults()
-    }
+    fun tearDown() =
+        runBlocking {
+            repo().resetSettingsToDefaults()
+        }
 
     @Test
     fun settings_headerAndCleanSectionTitles_omitNumberedKickersAndTopResetButton() {
-        composeTestRule.waitForIdle()
+        openSettingsFromCamera()
 
         // Clean title with no subtitle and no duplicate top-bar reset button
         composeTestRule.onNodeWithText("Settings").assertIsDisplayed()
@@ -90,7 +96,7 @@ class SettingsRobolectricTest {
 
     @Test
     fun settings_resetToDefaults_requiresConfirmationAndRestoresDefaults() {
-        composeTestRule.waitForIdle()
+        openSettingsFromCamera()
 
         // Modify a setting away from default
         composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").performClick()
@@ -136,7 +142,7 @@ class SettingsRobolectricTest {
 
     @Test
     fun settings_aspectRatioSelector_persistsAndResetsTo4By3() {
-        composeTestRule.waitForIdle()
+        openSettingsFromCamera()
 
         val list = composeTestRule.onNodeWithTag("settings_list")
         list.performScrollToNode(hasTestTag("setting_aspect_ratio_ratio_16_9"))

@@ -31,20 +31,12 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class WorkspaceStage {
-    CAMERA_VIEWFINDER,
-    RECENT_CAPTURES,
-    ANNOTATION_STUDIO
-}
-
 data class EditorHistorySnapshot(
     val strokes: List<SketchStroke>,
     val textOverlays: List<TextOverlayItem>
 )
 
 data class EditorUiState(
-    val stage: WorkspaceStage = WorkspaceStage.CAMERA_VIEWFINDER,
-    val annotationOriginStage: WorkspaceStage = WorkspaceStage.CAMERA_VIEWFINDER,
     val capturedBitmap: Bitmap? = null,
     val editingSavedSnapId: String? = null,
     val activeTool: ActiveAnnotationTool = ActiveAnnotationTool.TEXT,
@@ -149,8 +141,6 @@ class SnapNoteViewModel @Inject constructor(
 
         _uiState.update { state ->
             state.copy(
-                stage = WorkspaceStage.ANNOTATION_STUDIO,
-                annotationOriginStage = WorkspaceStage.CAMERA_VIEWFINDER,
                 capturedBitmap = bitmap,
                 editingSavedSnapId = null,
                 activeTool = initialTool,
@@ -178,7 +168,7 @@ class SnapNoteViewModel @Inject constructor(
         onFrameCaptured(studioSampleBitmap.copy(Bitmap.Config.ARGB_8888, false))
     }
 
-    fun importPhotoFromUri(uri: Uri) {
+    fun importPhotoFromUri(uri: Uri, onReady: () -> Unit = {}) {
         viewModelScope.launch {
             val decoded = repository.decodeUriWithExifAndSampling(uri)
             if (decoded != null) {
@@ -186,13 +176,13 @@ class SnapNoteViewModel @Inject constructor(
             } else {
                 captureStudioSampleFrame()
             }
+            onReady()
         }
     }
 
     fun openRecentCaptures() {
         _uiState.update { state ->
             state.copy(
-                stage = WorkspaceStage.RECENT_CAPTURES,
                 activeEditingTextId = null,
                 galleryErrorMessage = null
             )
@@ -205,14 +195,13 @@ class SnapNoteViewModel @Inject constructor(
         commitPendingDelete()
         _uiState.update { state ->
             state.copy(
-                stage = WorkspaceStage.CAMERA_VIEWFINDER,
                 openingSnapId = null,
                 galleryErrorMessage = null
             )
         }
     }
 
-    fun loadSavedSnapIntoEditor(item: SavedSnapItem) {
+    fun loadSavedSnapIntoEditor(item: SavedSnapItem, onReady: () -> Unit = {}) {
         val currentState = _uiState.value
         if (currentState.openingSnapId == item.id) return
         if (currentState.pendingDeleteSnap?.id == item.id) return
@@ -241,8 +230,6 @@ class SnapNoteViewModel @Inject constructor(
                 val lastText = restoredTexts.lastOrNull()
                 _uiState.update { state ->
                     state.copy(
-                        stage = WorkspaceStage.ANNOTATION_STUDIO,
-                        annotationOriginStage = WorkspaceStage.RECENT_CAPTURES,
                         capturedBitmap = baseBitmap,
                         editingSavedSnapId = item.id,
                         openingSnapId = null,
@@ -264,6 +251,7 @@ class SnapNoteViewModel @Inject constructor(
                         lastSavedMessage = null
                     )
                 }
+                onReady()
             } else {
                 val errMsg = getApplication<Application>().getString(R.string.error_open_snap_failed)
                 _uiState.update { state ->
@@ -282,9 +270,7 @@ class SnapNoteViewModel @Inject constructor(
      */
     fun returnFromAnnotationStudio() {
         _uiState.update { state ->
-            val targetStage = state.annotationOriginStage
             state.copy(
-                stage = targetStage,
                 activeEditingTextId = null,
                 draggingTextId = null,
                 isDraggingOverTrash = false,
@@ -299,8 +285,6 @@ class SnapNoteViewModel @Inject constructor(
     fun returnToCamera() {
         _uiState.update { state ->
             state.copy(
-                stage = WorkspaceStage.CAMERA_VIEWFINDER,
-                annotationOriginStage = WorkspaceStage.CAMERA_VIEWFINDER,
                 activeEditingTextId = null,
                 draggingTextId = null,
                 isDraggingOverTrash = false,

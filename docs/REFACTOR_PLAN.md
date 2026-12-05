@@ -154,10 +154,10 @@ Tasks
    manifest entry; remove `SettingsActivity` from ktlint legacy exclusions.
 
 Done
-- [ ] Manifest declares exactly one Activity; `SettingsRobolectricTest` drives Settings inside `MainActivity` with unchanged tags.
-- [ ] Dragging a slider performs 0 writes until release, then 1; "Clear All Snaps" clears repository after confirmation.
-- [ ] Back stack (Camera → Captures → Settings) survives `scenario.recreate()`; Settings passes 48dp & a11y checks.
-- [ ] `themes.xml` sets `#0D0F14` window background; no `Crossfade` or `SettingsActivity` remains.
+- [x] Manifest declares exactly one Activity; `SettingsRobolectricTest` drives Settings inside `MainActivity` with unchanged tags.
+- [x] Dragging a slider performs 0 writes until release, then 1; "Clear All Snaps" clears repository after confirmation.
+- [x] Back stack (Camera → Captures → Settings) survives `scenario.recreate()`; Settings passes 48dp & a11y checks.
+- [x] `themes.xml` sets `#0D0F14` window background; no `Crossfade` or `SettingsActivity` remains.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….feature.settings.*" --tests "….navigation.NavigationRecreateTest"`
 

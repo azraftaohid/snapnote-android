@@ -6,6 +6,7 @@ import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.emptyPreferences
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
@@ -40,6 +41,7 @@ class SettingsRepositoryTest {
     private fun createFileBackedRepository(
         file: File,
         scope: CoroutineScope,
+        dispatcher: CoroutineDispatcher,
     ): SettingsRepository {
         val dataStore =
             PreferenceDataStoreFactory.create(
@@ -47,15 +49,16 @@ class SettingsRepositoryTest {
                 scope = scope,
                 produceFile = { file },
             )
-        return DefaultSettingsRepository(SnapNotePreferencesDataSource(dataStore))
+        return DefaultSettingsRepository(SnapNotePreferencesDataSource(dataStore), dispatcher)
     }
 
     @Test
     fun emptyStore_emitsDefaults() =
         runTest {
-            val dsScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val dsScope = CoroutineScope(SupervisorJob() + dispatcher)
             try {
-                val repo = createFileBackedRepository(tempFolder.newFile("empty.preferences_pb"), dsScope)
+                val repo = createFileBackedRepository(tempFolder.newFile("empty.preferences_pb"), dsScope, dispatcher)
                 assertEquals(SnapNoteSettings(), repo.settings.first())
             } finally {
                 dsScope.cancel()
@@ -65,9 +68,10 @@ class SettingsRepositoryTest {
     @Test
     fun roundTrip_persistsSettingsAndResetRestoresDefaults() =
         runTest {
-            val dsScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val dsScope = CoroutineScope(SupervisorJob() + dispatcher)
             try {
-                val repo = createFileBackedRepository(tempFolder.newFile("roundtrip.preferences_pb"), dsScope)
+                val repo = createFileBackedRepository(tempFolder.newFile("roundtrip.preferences_pb"), dsScope, dispatcher)
 
                 assertTrue(repo.updatePostCaptureBehavior(PostCaptureBehavior.FREEHAND_SKETCH) is AppResult.Success)
                 assertTrue(repo.updateAutoShowKeyboard(false) is AppResult.Success)
@@ -113,9 +117,10 @@ class SettingsRepositoryTest {
             val corruptedFile = tempFolder.newFile("corrupted.preferences_pb")
             corruptedFile.writeBytes(byteArrayOf(0xFF.toByte(), 0x00, 0x7F, 0x42, 0x13, 0x37))
 
-            val dsScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val dsScope = CoroutineScope(SupervisorJob() + dispatcher)
             try {
-                val repo = createFileBackedRepository(corruptedFile, dsScope)
+                val repo = createFileBackedRepository(corruptedFile, dsScope, dispatcher)
                 assertEquals(SnapNoteSettings(), repo.settings.first())
             } finally {
                 dsScope.cancel()
@@ -131,7 +136,7 @@ class SettingsRepositoryTest {
 
                     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = emptyPreferences()
                 }
-            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(failingStore))
+            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(failingStore), StandardTestDispatcher(testScheduler))
             assertEquals(SnapNoteSettings(), repo.settings.first())
         }
 
@@ -145,7 +150,7 @@ class SettingsRepositoryTest {
                     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
                         throw IOException("simulated write failure")
                 }
-            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(failingStore))
+            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(failingStore), StandardTestDispatcher(testScheduler))
             val result = repo.updatePostCaptureBehavior(PostCaptureBehavior.ASK_EVERY_TIME)
             assertTrue(result is AppResult.Error)
             assertTrue((result as AppResult.Error).cause is IOException)
@@ -161,7 +166,7 @@ class SettingsRepositoryTest {
                     override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences =
                         throw CancellationException("write cancelled")
                 }
-            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(cancellingStore))
+            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(cancellingStore), StandardTestDispatcher(testScheduler))
 
             try {
                 repo.settings.first()

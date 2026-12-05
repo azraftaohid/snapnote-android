@@ -57,4 +57,29 @@ class ManifestPolicyTest {
             requested.any { it.startsWith("android.permission.READ_MEDIA_") },
         )
     }
+
+    @Test
+    fun manifest_declaresExactlyOneActivity_mainActivity() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val packageInfo =
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_ACTIVITIES.toLong()),
+                )
+            } else {
+                @Suppress("DEPRECATION") // minSdk 29 supports API 29-32 where PackageInfoFlags is unavailable.
+                context.packageManager.getPackageInfo(
+                    context.packageName,
+                    PackageManager.GET_ACTIVITIES,
+                )
+            }
+        val appActivities =
+            packageInfo.activities
+                .orEmpty()
+                .map { it.name }
+                .filter { it.startsWith(context.packageName) }
+
+        assertEquals(listOf("${context.packageName}.MainActivity"), appActivities)
+    }
 }
