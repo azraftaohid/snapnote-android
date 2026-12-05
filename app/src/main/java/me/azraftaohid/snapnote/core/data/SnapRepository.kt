@@ -24,6 +24,11 @@ interface SnapRepository {
         createdAtMillis: Long? = null,
     ): AppResult<Snap>
 
+    suspend fun updateGalleryUri(
+        snapId: String,
+        galleryUri: String,
+    ): AppResult<Unit>
+
     suspend fun markPendingDelete(snapId: String): AppResult<Unit>
 
     suspend fun undoPendingDelete(snapId: String): AppResult<Unit>

@@ -147,7 +147,8 @@
     <string name="studio_mode_freehand_sketch">Freehand Sketch</string>
     <string name="studio_more_options_cd">More options</string>
     <string name="studio_saving_state">Saving photo</string>
-    <string name="studio_saved_confirmation">Saved to SnapNote Studio</string>
+    <string name="studio_saved_to_gallery_confirmation">Saved to gallery</string>
+    <string name="studio_saved_in_app_only_confirmation">Saved in app • Gallery export failed</string>
     <string name="studio_save_failed_snackbar">Couldn\'t save photo. Please try again.</string>
     <string name="studio_load_failed_snackbar">Couldn\'t open photo draft.</string>
     <string name="studio_share_failed_snackbar">Couldn\'t share photo. No compatible app found.</string>
@@ -160,4 +161,21 @@
     <string name="studio_brush_width_value_format">%1$ddp</string>
     <string name="studio_text_size_slider_cd">Text size</string>
     <string name="studio_brush_width_slider_cd">Brush stroke width</string>
+    <string name="captures_count_empty">NO SAVED PHOTOS</string>
+    <plurals name="captures_count_subtitle">
+        <item quantity="one">%d SAVED PHOTO</item>
+        <item quantity="other">%d SAVED PHOTOS</item>
+    </plurals>
+    <plurals name="captures_text_layer_count">
+        <item quantity="one">%d text</item>
+        <item quantity="other">%d texts</item>
+    </plurals>
+    <plurals name="captures_sketch_count">
+        <item quantity="one">%d sketch</item>
+        <item quantity="other">%d sketches</item>
+    </plurals>
+    <string name="captures_annotation_summary_separator">%1$s • %2$s</string>
+    <string name="captures_edit_snap_action">Edit snap</string>
+    <string name="captures_delete_failed_snackbar">Couldn\'t delete snap. Please try again.</string>
+    <string name="captures_share_failed_snackbar">Couldn\'t share photo. No compatible app found.</string>
 </resources>

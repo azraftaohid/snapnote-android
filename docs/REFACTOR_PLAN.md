@@ -260,10 +260,10 @@ Tasks
    `runCatching { startActivity }`; remove replaced files from ktlint exclusions.
 
 Done
-- [ ] Compose UI test confirms re-editing a snap updates the displayed card image in `CapturesScreen`.
-- [ ] Exporter tests: new-row failure mid-write calls `delete(uri)`; existing `galleryUri` overwrite failure NEVER calls `delete(uri)` on the prior photo; success clears `IS_PENDING`.
-- [ ] Sharing from Studio/Captures makes 0 exporter calls and 0 DB writes; intent has `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`.
-- [ ] Captures passes `recreate()`, 48dp targets, and `<plurals>`/TalkBack checks.
+- [x] Compose UI test confirms re-editing a snap updates the displayed card image in `CapturesScreen`.
+- [x] Exporter tests: new-row failure mid-write calls `delete(uri)`; existing `galleryUri` overwrite failure NEVER calls `delete(uri)` on the prior photo; success clears `IS_PENDING`.
+- [x] Sharing from Studio/Captures makes 0 exporter calls and 0 DB writes; intent has `ClipData` + `FLAG_GRANT_READ_URI_PERMISSION`.
+- [x] Captures passes `recreate()`, 48dp targets, and `<plurals>`/TalkBack checks.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….feature.captures.*" --tests "….core.media.MediaStoreExporterTest" --tests "….core.media.ShareIntentFactoryTest"`
 

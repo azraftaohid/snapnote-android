@@ -59,6 +59,12 @@ interface SnapDao {
         }
     }
 
+    @Query("UPDATE snaps SET galleryUri = :galleryUri WHERE id = :snapId")
+    suspend fun updateGalleryUri(
+        snapId: String,
+        galleryUri: String,
+    )
+
     @Query("UPDATE snaps SET pendingDeleteAtMillis = :deletedAtMillis WHERE id = :snapId")
     suspend fun markPendingDelete(
         snapId: String,

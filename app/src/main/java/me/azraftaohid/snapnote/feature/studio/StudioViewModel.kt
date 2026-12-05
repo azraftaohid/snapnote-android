@@ -27,6 +27,7 @@ import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
+import me.azraftaohid.snapnote.core.media.MediaStoreExporter
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -59,6 +60,7 @@ class StudioViewModel
         private val settingsRepository: SettingsRepository,
         private val snapFileStore: SnapFileStore,
         private val boundedBitmapDecoder: BoundedBitmapDecoder,
+        private val mediaStoreExporter: MediaStoreExporter,
         private val annotationRenderer: AnnotationRenderer,
         private val timestampFormatter: TimestampFormatter,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
@@ -995,6 +997,31 @@ class StudioViewModel
                                 savedStateHandle[KEY_SAVED_SNAP_ID] = savedSnap.id
                                 draftRepository.deleteDraft(capturedDraftId)
 
+                                val exportResult =
+                                    mediaStoreExporter.exportJpeg(
+                                        displayName = savedSnap.renderFile,
+                                        existingGalleryUri = savedSnap.galleryUri,
+                                        writer = { out ->
+                                            val renderFile = snapFileStore.resolveSnapFile(savedSnap.renderFile)
+                                            renderFile.inputStream().use { input -> input.copyTo(out) }
+                                        },
+                                    )
+
+                                val saveConfirmation =
+                                    when (exportResult) {
+                                        is AppResult.Success -> {
+                                            val exportedUri = exportResult.value
+                                            if (exportedUri != savedSnap.galleryUri) {
+                                                snapRepository.updateGalleryUri(savedSnap.id, exportedUri)
+                                            }
+                                            StudioSaveConfirmation.SAVED_TO_GALLERY
+                                        }
+
+                                        is AppResult.Error -> {
+                                            StudioSaveConfirmation.SAVED_IN_APP_ONLY
+                                        }
+                                    }
+
                                 if (!isSessionActive || capturedDraftId != activeDraftId) {
                                     return@launch
                                 }
@@ -1005,6 +1032,7 @@ class StudioViewModel
                                         savedSnapId = savedSnap.id,
                                         lastSavedDoc = docToSave,
                                         savedBannerVisible = true,
+                                        saveConfirmation = saveConfirmation,
                                         pendingSnapSavedNotification = isNewSnap,
                                     )
                                 }

@@ -1,0 +1,393 @@
+package me.azraftaohid.snapnote.feature.captures
+
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.setMain
+import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.data.DraftRepository
+import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.model.AnnotationDoc
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.Draft
+import me.azraftaohid.snapnote.core.model.NormalizedPoint
+import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.Snap
+import me.azraftaohid.snapnote.core.model.TextOverlayItem
+import me.azraftaohid.snapnote.core.rendering.TimestampFormatter
+import me.azraftaohid.snapnote.core.storage.DefaultSnapFileStore
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+import java.io.IOException
+import java.io.OutputStream
+import java.util.Locale
+import java.util.TimeZone
+import java.util.UUID
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class CapturesViewModelTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private val testDispatcher = StandardTestDispatcher()
+    private lateinit var appScope: CoroutineScope
+    private lateinit var fileStore: DefaultSnapFileStore
+    private lateinit var snapRepository: FakeCapturesSnapRepository
+    private lateinit var draftRepository: FakeCapturesDraftRepository
+    private lateinit var timestampFormatter: TimestampFormatter
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(testDispatcher)
+        appScope = CoroutineScope(SupervisorJob() + testDispatcher)
+        fileStore = DefaultSnapFileStore(tempFolder.root, File(tempFolder.root, "cache"))
+        snapRepository = FakeCapturesSnapRepository()
+        draftRepository = FakeCapturesDraftRepository()
+        timestampFormatter = TimestampFormatter(Locale.US, is24HourFormat = true, timeZone = TimeZone.getTimeZone("UTC"))
+    }
+
+    @After
+    fun tearDown() {
+        appScope.cancel()
+        Dispatchers.resetMain()
+    }
+
+    private fun createViewModel(): CapturesViewModel =
+        CapturesViewModel(
+            snapRepository = snapRepository,
+            draftRepository = draftRepository,
+            snapFileStore = fileStore,
+            timestampFormatter = timestampFormatter,
+            ioDispatcher = testDispatcher,
+            appScope = appScope,
+        )
+
+    private fun seedSnap(
+        id: String = "snap-${UUID.randomUUID()}",
+        caption: String = "Test Shot",
+        writeRenderFile: Boolean = true,
+    ): Snap {
+        val renderName = "$id-render.jpg"
+        if (writeRenderFile) {
+            fileStore.writeSnapFile(renderName) { it.write(byteArrayOf(1, 2, 3)) }
+        }
+        val snap =
+            Snap(
+                id = id,
+                baseFile = "$id-base.jpg",
+                renderFile = renderName,
+                createdAtMillis = 1_700_000_000_000L,
+                updatedAtMillis = 1_700_000_000_000L,
+                width = 400,
+                height = 500,
+                caption = caption,
+                annotations =
+                    AnnotationDoc(
+                        textOverlays = listOf(TextOverlayItem(id = "t1", text = caption)),
+                        strokes =
+                            listOf(
+                                SketchStroke(
+                                    id = "s1",
+                                    points = listOf(NormalizedPoint(0.1f, 0.1f), NormalizedPoint(0.5f, 0.5f)),
+                                    colorArgb = 0xFFFFFFFF.toInt(),
+                                    strokeWidthDp = 4f,
+                                    brushType = BrushType.INK_PEN,
+                                ),
+                            ),
+                    ),
+            )
+        snapRepository.addSnap(snap)
+        return snap
+    }
+
+    @Test
+    fun shareSnap_emitsShareRequestWithZeroRoomWrites_andHandlesMissingFile() =
+        runTest(testDispatcher) {
+            val snap = seedSnap(id = "snap-share", caption = "Golden Hour", writeRenderFile = true)
+            val missingFileSnap = seedSnap(id = "snap-missing", caption = "Missing File", writeRenderFile = false)
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            vm.onShareSnap(snap.id)
+            advanceUntilIdle()
+
+            val request = vm.uiState.value.pendingShareRequest
+            assertNotNull(request)
+            assertEquals("Golden Hour", request!!.caption)
+            assertEquals(fileStore.resolveSnapFile(snap.renderFile).path, request.filePath)
+            assertEquals(0, snapRepository.writeCount)
+            assertEquals(0, draftRepository.writeCount)
+
+            vm.onShareHandled()
+            assertNull(vm.uiState.value.pendingShareRequest)
+
+            vm.onShareSnap(missingFileSnap.id)
+            advanceUntilIdle()
+            assertEquals(CapturesSnackbarEvent.SHARE_FAILED, vm.uiState.value.snackbarEvent)
+        }
+
+    @Test
+    fun softDelete_undoAndCommit_serializesPendingDeleteLifecycle() =
+        runTest(testDispatcher) {
+            val snap1 = seedSnap(id = "snap-1", caption = "First")
+            val snap2 = seedSnap(id = "snap-2", caption = "Second")
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            assertEquals(2, vm.uiState.value.visibleSnaps.size)
+
+            // Request delete on snap1 -> hidden immediately & markPendingDelete invoked
+            vm.onRequestDeleteSnap(snap1.id)
+            advanceUntilIdle()
+            assertEquals(listOf(snap1.id), snapRepository.markedPendingDeletes)
+            assertEquals(
+                listOf(snap2.id),
+                vm.uiState.value.visibleSnaps
+                    .map { it.id },
+            )
+
+            // Undo restores snap1
+            vm.onUndoDelete()
+            advanceUntilIdle()
+            assertEquals(listOf(snap1.id), snapRepository.undonePendingDeletes)
+            assertEquals(2, vm.uiState.value.visibleSnaps.size)
+
+            // Request delete on snap1, then immediately request delete on snap2 -> snap1 finalizes first
+            vm.onRequestDeleteSnap(snap1.id)
+            vm.onRequestDeleteSnap(snap2.id)
+            advanceUntilIdle()
+            assertEquals(listOf(snap1.id), snapRepository.finalizedDeletes)
+            assertTrue(
+                vm.uiState.value.visibleSnaps
+                    .isEmpty(),
+            )
+
+            // Closing screen commits snap2's pending delete
+            vm.onScreenClosed()
+            advanceUntilIdle()
+            assertEquals(listOf(snap1.id, snap2.id), snapRepository.finalizedDeletes)
+        }
+
+    @Test
+    fun openSnap_createsDraftAndDropsResultIfDeletedMidFlight() =
+        runTest(testDispatcher) {
+            val snap = seedSnap(id = "snap-open", caption = "Open Me")
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            // Race: user deletes while open is in-flight -> draft cleaned up and Studio never opens
+            val gate = CompletableDeferred<Unit>()
+            draftRepository.createDraftGate = gate
+            vm.onOpenSnap(snap.id)
+            advanceUntilIdle()
+            assertEquals(snap.id, vm.uiState.value.openingSnapId)
+
+            vm.onRequestDeleteSnap(snap.id)
+            gate.complete(Unit)
+            advanceUntilIdle()
+
+            assertNull(vm.uiState.value.pendingOpenStudio)
+            assertNull(vm.uiState.value.openingSnapId)
+
+            // Late-arrival race: delete arrives after draft is created -> draft deleted & Studio never opens
+            vm.onUndoDelete()
+            advanceUntilIdle()
+            val lateGate = CompletableDeferred<Unit>()
+            draftRepository.onBeforeReturn = {
+                vm.onRequestDeleteSnap(snap.id)
+                lateGate.complete(Unit)
+            }
+            vm.onOpenSnap(snap.id)
+            advanceUntilIdle()
+            lateGate.await()
+            assertNull(vm.uiState.value.pendingOpenStudio)
+            assertEquals(1, draftRepository.deletedDraftIds.size)
+            draftRepository.onBeforeReturn = null
+
+            // Normal open succeeds after undoing delete
+            vm.onUndoDelete()
+            advanceUntilIdle()
+            draftRepository.createDraftGate = null
+            vm.onOpenSnap(snap.id)
+            advanceUntilIdle()
+            val openEvent = vm.uiState.value.pendingOpenStudio
+            assertNotNull(openEvent)
+            assertEquals(snap.id, openEvent!!.snapId)
+
+            vm.onOpenStudioHandled()
+            assertNull(vm.uiState.value.pendingOpenStudio)
+        }
+
+    @Test
+    fun openSnap_missingSnap_emitsOpenFailedSnackbar() =
+        runTest(testDispatcher) {
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            vm.onOpenSnap("non-existent")
+            advanceUntilIdle()
+
+            assertNull(vm.uiState.value.openingSnapId)
+            assertNull(vm.uiState.value.pendingOpenStudio)
+            assertEquals(CapturesSnackbarEvent.OPEN_SNAP_FAILED, vm.uiState.value.snackbarEvent)
+        }
+
+    private class FakeCapturesSnapRepository : SnapRepository {
+        private val snapsById = linkedMapOf<String, Snap>()
+        private val pendingDeletedIds = mutableSetOf<String>()
+        private val _snaps = MutableStateFlow<List<Snap>>(emptyList())
+        override val snaps: Flow<List<Snap>> = _snaps.asStateFlow()
+
+        var writeCount: Int = 0
+        val markedPendingDeletes = mutableListOf<String>()
+        val undonePendingDeletes = mutableListOf<String>()
+        val finalizedDeletes = mutableListOf<String>()
+
+        fun addSnap(snap: Snap) {
+            snapsById[snap.id] = snap
+            emitActive()
+        }
+
+        private fun emitActive() {
+            _snaps.value = snapsById.values.filterNot { it.id in pendingDeletedIds }
+        }
+
+        override suspend fun getSnap(snapId: String): AppResult<Snap?> = AppResult.Success(snapsById[snapId])
+
+        override suspend fun saveSnap(
+            snapId: String?,
+            baseFileWriter: ((OutputStream) -> Unit)?,
+            existingBaseFile: String?,
+            renderFileWriter: (OutputStream) -> Unit,
+            width: Int,
+            height: Int,
+            caption: String,
+            annotations: AnnotationDoc,
+            galleryUri: String?,
+            createdAtMillis: Long?,
+        ): AppResult<Snap> {
+            writeCount++
+            return AppResult.Error(IOException("Not expected in captures"))
+        }
+
+        override suspend fun updateGalleryUri(
+            snapId: String,
+            galleryUri: String,
+        ): AppResult<Unit> {
+            writeCount++
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun markPendingDelete(snapId: String): AppResult<Unit> {
+            markedPendingDeletes += snapId
+            pendingDeletedIds += snapId
+            emitActive()
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun undoPendingDelete(snapId: String): AppResult<Unit> {
+            undonePendingDeletes += snapId
+            pendingDeletedIds -= snapId
+            emitActive()
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun finalizePendingDelete(snapId: String): AppResult<Unit> {
+            finalizedDeletes += snapId
+            pendingDeletedIds -= snapId
+            snapsById.remove(snapId)
+            emitActive()
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun deleteSnapImmediately(snapId: String): AppResult<Unit> {
+            snapsById.remove(snapId)
+            emitActive()
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun clearAllSnaps(): AppResult<Unit> {
+            snapsById.clear()
+            emitActive()
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun runStartupMaintenance(): AppResult<Unit> = AppResult.Success(Unit)
+    }
+
+    private class FakeCapturesDraftRepository : DraftRepository {
+        var writeCount: Int = 0
+        var createDraftGate: CompletableDeferred<Unit>? = null
+        var onBeforeReturn: (() -> Unit)? = null
+        val deletedDraftIds = mutableListOf<String>()
+
+        override suspend fun createDraft(
+            baseFileWriter: (OutputStream) -> Unit,
+            width: Int,
+            height: Int,
+            createdAtMillis: Long?,
+            snapId: String?,
+            initialAnnotations: AnnotationDoc,
+        ): AppResult<Draft> {
+            writeCount++
+            return AppResult.Error(UnsupportedOperationException())
+        }
+
+        override suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft> {
+            createDraftGate?.await()
+            onBeforeReturn?.invoke()
+            val draft =
+                Draft(
+                    id = "draft-${UUID.randomUUID()}",
+                    snapId = snap.id,
+                    baseFile = snap.baseFile,
+                    createdAtMillis = snap.createdAtMillis,
+                    updatedAtMillis = snap.updatedAtMillis,
+                    width = snap.width,
+                    height = snap.height,
+                    annotations = snap.annotations,
+                )
+            return AppResult.Success(draft)
+        }
+
+        override suspend fun getDraft(draftId: String): AppResult<Draft?> = AppResult.Success(null)
+
+        override suspend fun autosaveAnnotations(
+            draftId: String,
+            annotations: AnnotationDoc,
+        ): AppResult<Unit> {
+            writeCount++
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun deleteDraft(draftId: String): AppResult<Unit> {
+            deletedDraftIds += draftId
+            return AppResult.Success(Unit)
+        }
+
+        override suspend fun sweepAbandonedDrafts(maxAgeMillis: Long): AppResult<Int> = AppResult.Success(0)
+    }
+}

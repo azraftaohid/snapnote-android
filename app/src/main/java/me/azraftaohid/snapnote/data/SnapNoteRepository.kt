@@ -1,14 +1,8 @@
 package me.azraftaohid.snapnote.data
 
-import android.content.ContentValues
 import android.content.Context
-import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
-import android.os.Environment
-import android.provider.MediaStore
-import android.util.LruCache
-import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -35,7 +29,6 @@ import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import java.io.File
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,13 +49,6 @@ class SnapNoteRepository @Inject constructor(
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) {
-
-    // In-memory LRU cache for thumbnails (allocated ~16MB max)
-    private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024) {
-        override fun sizeOf(key: String, value: Bitmap): Int {
-            return (value.allocationByteCount / 1024).coerceAtLeast(1)
-        }
-    }
 
     val settingsFlow: Flow<SnapNoteSettings> = settingsRepository.settings
 
@@ -142,49 +128,6 @@ class SnapNoteRepository @Inject constructor(
     }
 
     /**
-     * Synchronous cache lookup for frame-0 thumbnail display without placeholder flicker.
-     */
-    fun getCachedThumbnail(filePath: String): Bitmap? {
-        if (filePath.isBlank()) return null
-        return synchronized(thumbnailCache) {
-            thumbnailCache.get(filePath)
-        }
-    }
-
-    /**
-     * Loads a downsampled thumbnail from the LruCache or decodes it on Dispatchers.IO.
-     */
-    suspend fun getThumbnailBitmap(
-        filePath: String,
-        maxDimension: Int = 256
-    ): Bitmap? = withContext(Dispatchers.IO) {
-        if (filePath.isBlank()) return@withContext null
-        getCachedThumbnail(filePath)?.let { return@withContext it }
-        val file = File(filePath)
-        if (!file.exists()) return@withContext null
-
-        runCatching {
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeFile(filePath, boundsOpts)
-            var sampleSize = 1
-            while ((boundsOpts.outWidth / sampleSize) > maxDimension ||
-                (boundsOpts.outHeight / sampleSize) > maxDimension
-            ) {
-                sampleSize *= 2
-            }
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize.coerceAtLeast(1)
-                inPreferredConfig = Bitmap.Config.RGB_565
-            }
-            BitmapFactory.decodeFile(filePath, decodeOpts)?.also { bmp ->
-                synchronized(thumbnailCache) {
-                    thumbnailCache.put(filePath, bmp)
-                }
-            }
-        }.getOrNull()
-    }
-
-    /**
      * Loads the clean unannotated base bitmap for non-destructive re-editing.
      */
     suspend fun loadBaseBitmapForSnap(item: SavedSnapItem): Bitmap? = withContext(ioDispatcher) {
@@ -242,17 +185,6 @@ class SnapNoteRepository @Inject constructor(
             is AppResult.Error -> throw saveResult.cause
         }
 
-        if (previousItem != null) {
-            synchronized(thumbnailCache) {
-                thumbnailCache.remove(previousItem.filePath)
-            }
-        }
-
-        // Export a copy to MediaStore Pictures/SnapNote so it is accessible in device gallery
-        runCatching {
-            saveToMediaStore(rendered, savedSnap.renderFile)
-        }
-
         val item = savedSnap.toSavedSnapItem()
         _savedSnaps.value = snapRepository.snaps.first().map { it.toSavedSnapItem() }
         _isSnapsLoaded.value = true
@@ -260,12 +192,9 @@ class SnapNoteRepository @Inject constructor(
     }
 
     fun deleteSavedSnap(snapId: String) {
-        val target = _savedSnaps.value.find { it.id == snapId } ?: return
+        if (_savedSnaps.value.none { it.id == snapId }) return
         _savedSnaps.value = _savedSnaps.value.filterNot { it.id == snapId }
         appScope.launch(ioDispatcher) {
-            synchronized(thumbnailCache) {
-                thumbnailCache.remove(target.filePath)
-            }
             snapRepository.deleteSnapImmediately(snapId)
         }
     }
@@ -273,9 +202,6 @@ class SnapNoteRepository @Inject constructor(
     suspend fun clearAllSavedSnaps() = withContext(ioDispatcher) {
         snapRepository.clearAllSnaps()
         _savedSnaps.value = emptyList()
-        synchronized(thumbnailCache) {
-            thumbnailCache.evictAll()
-        }
         _isSnapsLoaded.value = true
     }
 
@@ -293,37 +219,4 @@ class SnapNoteRepository @Inject constructor(
             textOverlays = annotations.textOverlays,
             strokes = annotations.strokes
         )
-
-    fun createShareIntent(snapItem: SavedSnapItem): Intent? {
-        val file = File(snapItem.filePath)
-        if (!file.exists()) return null
-        val uri = FileProvider.getUriForFile(
-            appContext,
-            "${appContext.packageName}.fileprovider",
-            file
-        )
-        return Intent(Intent.ACTION_SEND).apply {
-            type = "image/jpeg"
-            putExtra(Intent.EXTRA_STREAM, uri)
-            putExtra(Intent.EXTRA_TEXT, snapItem.primaryCaption)
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-        }
-    }
-
-    private fun saveToMediaStore(bitmap: Bitmap, fileName: String) {
-        val resolver = appContext.contentResolver
-        val contentValues = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
-            put(MediaStore.MediaColumns.MIME_TYPE, "image/jpeg")
-            put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/SnapNote")
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, contentValues) ?: return
-        resolver.openOutputStream(uri)?.use { stream ->
-            bitmap.compress(Bitmap.CompressFormat.JPEG, 94, stream)
-        }
-        contentValues.clear()
-        contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
-        resolver.update(uri, contentValues, null, null)
-    }
 }

@@ -274,6 +274,11 @@ class SettingsViewModelTest {
             createdAtMillis: Long?,
         ): AppResult<Snap> = error("Not used")
 
+        override suspend fun updateGalleryUri(
+            snapId: String,
+            galleryUri: String,
+        ): AppResult<Unit> = AppResult.Success(Unit)
+
         override suspend fun markPendingDelete(snapId: String): AppResult<Unit> = AppResult.Success(Unit)
 
         override suspend fun undoPendingDelete(snapId: String): AppResult<Unit> = AppResult.Success(Unit)

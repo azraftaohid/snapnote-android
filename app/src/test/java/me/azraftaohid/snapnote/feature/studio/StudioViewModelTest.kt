@@ -3,6 +3,7 @@ package me.azraftaohid.snapnote.feature.studio
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.net.Uri
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import kotlinx.coroutines.CompletableDeferred
@@ -28,6 +29,8 @@ import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
 import me.azraftaohid.snapnote.core.media.DecodedBitmapResult
+import me.azraftaohid.snapnote.core.media.MediaStoreClient
+import me.azraftaohid.snapnote.core.media.MediaStoreExporter
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -59,6 +62,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
@@ -81,6 +85,8 @@ class StudioViewModelTest {
     private lateinit var settingsRepository: FakeStudioSettingsRepository
     private lateinit var fileStore: DefaultSnapFileStore
     private lateinit var decoder: FakeStudioBitmapDecoder
+    private lateinit var mediaStoreClient: FakeStudioMediaStoreClient
+    private lateinit var mediaStoreExporter: MediaStoreExporter
     private lateinit var renderer: AnnotationRenderer
     private lateinit var timestampFormatter: TimestampFormatter
 
@@ -89,13 +95,15 @@ class StudioViewModelTest {
         Dispatchers.setMain(testDispatcher)
         appScope = CoroutineScope(SupervisorJob() + testDispatcher)
         draftRepository = FakeStudioDraftRepository()
-        snapRepository = FakeStudioSnapRepository()
         settingsRepository = FakeStudioSettingsRepository()
         fileStore = DefaultSnapFileStore(tempFolder.root, File(tempFolder.root, "cache"))
         decoder = FakeStudioBitmapDecoder()
+        mediaStoreClient = FakeStudioMediaStoreClient()
+        mediaStoreExporter = MediaStoreExporter(mediaStoreClient, testDispatcher)
         val context = ApplicationProvider.getApplicationContext<Context>()
         renderer = AnnotationRenderer(FontProvider(context))
         timestampFormatter = TimestampFormatter(Locale.US, is24HourFormat = true, timeZone = TimeZone.getTimeZone("UTC"))
+        snapRepository = FakeStudioSnapRepository(fileStore)
     }
 
     @After
@@ -144,6 +152,7 @@ class StudioViewModelTest {
             settingsRepository = settingsRepository,
             snapFileStore = fileStore,
             boundedBitmapDecoder = decoder,
+            mediaStoreExporter = mediaStoreExporter,
             annotationRenderer = renderer,
             timestampFormatter = timestampFormatter,
             ioDispatcher = testDispatcher,
@@ -457,6 +466,64 @@ class StudioViewModelTest {
             assertEquals(StudioNavigationEvent.POP_BACK, vm.uiState.value.pendingNavigation)
             assertTrue("Draft must be deleted on Discard", draft.id !in draftRepository.drafts)
         }
+
+    @Test
+    fun save_distinguishesGalleryExportSuccessFromInAppOnlySuccess() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-export")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+
+            // 1. Export succeeds -> SAVED_TO_GALLERY and galleryUri recorded in Room
+            vm.onUpdateActiveText("Gallery Success")
+            vm.onFinishTextEditing()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.savedBannerVisible)
+            assertEquals(StudioSaveConfirmation.SAVED_TO_GALLERY, vm.uiState.value.saveConfirmation)
+            assertEquals(1, mediaStoreClient.insertCalls)
+            val savedId = vm.uiState.value.savedSnapId!!
+            assertNotNull(snapRepository.snapsById[savedId]?.galleryUri)
+
+            // 2. Re-save when gallery export fails -> still saved in app, distinct SAVED_IN_APP_ONLY copy
+            mediaStoreClient.shouldFailAllExports = true
+            vm.onAddNewTextAt(0.5f, 0.7f)
+            vm.onUpdateActiveText("Second Edit")
+            vm.onFinishTextEditing()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+
+            assertTrue(vm.uiState.value.savedBannerVisible)
+            assertEquals(StudioSaveConfirmation.SAVED_IN_APP_ONLY, vm.uiState.value.saveConfirmation)
+            assertEquals(2, snapRepository.saveInvocations)
+            assertNull(vm.uiState.value.snackbarEvent)
+        }
+
+    @Test
+    fun share_makesZeroExporterCallsAndZeroRoomWrites() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-share")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+
+            vm.onUpdateActiveText("Dirty Share Note")
+            vm.onFinishTextEditing()
+            advanceUntilIdle()
+            val autosaveCallsBeforeShare = draftRepository.autosaveCalls
+
+            vm.onShareSnap()
+            advanceUntilIdle()
+
+            assertEquals(0, mediaStoreClient.insertCalls)
+            assertEquals(0, mediaStoreClient.openOutputStreamCalls)
+            assertEquals(0, snapRepository.saveInvocations)
+            assertEquals(0, snapRepository.updateGalleryUriCalls)
+            assertEquals(autosaveCallsBeforeShare, draftRepository.autosaveCalls)
+            val shareReq = vm.uiState.value.pendingShareRequest
+            assertNotNull(shareReq)
+            assertTrue(File(shareReq!!.filePath).isFile)
+        }
 }
 
 private class FakeStudioSettingsRepository : SettingsRepository {
@@ -546,12 +613,15 @@ private class FakeStudioDraftRepository : DraftRepository {
     override suspend fun sweepAbandonedDrafts(maxAgeMillis: Long): AppResult<Int> = AppResult.Success(0)
 }
 
-private class FakeStudioSnapRepository : SnapRepository {
+private class FakeStudioSnapRepository(
+    private val fileStore: DefaultSnapFileStore,
+) : SnapRepository {
     val snapsById = linkedMapOf<String, Snap>()
     private val snapsFlow = MutableStateFlow<List<Snap>>(emptyList())
     override val snaps: Flow<List<Snap>> = snapsFlow.asStateFlow()
 
     var saveInvocations: Int = 0
+    var updateGalleryUriCalls: Int = 0
     var saveGate: CompletableDeferred<Unit>? = null
     var shouldFailNextSave: Boolean = false
 
@@ -577,14 +647,16 @@ private class FakeStudioSnapRepository : SnapRepository {
         }
         val resolvedId = snapId ?: "snap-${UUID.randomUUID()}"
         val now = createdAtMillis ?: 1_700_000_000_000L
+        val renderFileName = fileStore.newSnapFileName()
+        fileStore.writeSnapFile(renderFileName, renderFileWriter)
         val snap =
             Snap(
                 id = resolvedId,
                 baseFile = existingBaseFile ?: "$resolvedId-base.jpg",
-                renderFile = "$resolvedId-render.jpg",
+                renderFile = renderFileName,
                 createdAtMillis = snapsById[resolvedId]?.createdAtMillis ?: now,
                 updatedAtMillis = now,
-                galleryUri = galleryUri,
+                galleryUri = galleryUri ?: snapsById[resolvedId]?.galleryUri,
                 width = width,
                 height = height,
                 caption = caption,
@@ -593,6 +665,17 @@ private class FakeStudioSnapRepository : SnapRepository {
         snapsById[resolvedId] = snap
         snapsFlow.value = snapsById.values.toList()
         return AppResult.Success(snap)
+    }
+
+    override suspend fun updateGalleryUri(
+        snapId: String,
+        galleryUri: String,
+    ): AppResult<Unit> {
+        updateGalleryUriCalls++
+        val existing = snapsById[snapId] ?: return AppResult.Success(Unit)
+        snapsById[snapId] = existing.copy(galleryUri = galleryUri)
+        snapsFlow.value = snapsById.values.toList()
+        return AppResult.Success(Unit)
     }
 
     override suspend fun markPendingDelete(snapId: String): AppResult<Unit> = AppResult.Success(Unit)
@@ -650,4 +733,38 @@ private class FakeStudioBitmapDecoder : BoundedBitmapDecoder {
         jpegQuality: Int,
         persist: suspend (Int, Int, Long?, (OutputStream) -> Unit) -> AppResult<T>,
     ): AppResult<T> = persist(200, 250, null) {}
+}
+
+private class FakeStudioMediaStoreClient : MediaStoreClient {
+    var insertCalls: Int = 0
+    var openOutputStreamCalls: Int = 0
+    var shouldFailAllExports: Boolean = false
+    private val uris = linkedMapOf<Uri, ByteArrayOutputStream>()
+
+    override fun insertPendingImage(
+        displayName: String,
+        mimeType: String,
+        relativePath: String,
+    ): Uri? {
+        insertCalls++
+        if (shouldFailAllExports) return null
+        val uri = Uri.parse("content://media/external/images/media/$insertCalls")
+        uris[uri] = ByteArrayOutputStream()
+        return uri
+    }
+
+    override fun openOutputStream(
+        uri: Uri,
+        mode: String,
+    ): OutputStream? {
+        openOutputStreamCalls++
+        if (shouldFailAllExports) return null
+        val buffer = ByteArrayOutputStream()
+        uris[uri] = buffer
+        return buffer
+    }
+
+    override fun markNotPending(uri: Uri): Boolean = !shouldFailAllExports && uris.containsKey(uri)
+
+    override fun delete(uri: Uri): Int = if (uris.remove(uri) != null) 1 else 0
 }

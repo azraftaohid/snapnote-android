@@ -10,6 +10,7 @@ import me.azraftaohid.snapnote.core.common.ApplicationScope
 import me.azraftaohid.snapnote.core.common.IoDispatcher
 import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -19,6 +20,9 @@ class SnapNoteApp : Application() {
 
     @Inject
     lateinit var draftRepository: DraftRepository
+
+    @Inject
+    lateinit var shareIntentFactory: ShareIntentFactory
 
     @Inject
     @ApplicationScope
@@ -50,6 +54,7 @@ class SnapNoteApp : Application() {
         appScope.launch(ioDispatcher) {
             snapRepository.runStartupMaintenance()
             draftRepository.sweepAbandonedDrafts()
+            shareIntentFactory.purgeExpiredSharedFiles()
         }
     }
 }

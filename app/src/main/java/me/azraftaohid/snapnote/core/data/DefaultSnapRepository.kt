@@ -175,6 +175,18 @@ class DefaultSnapRepository
                 }
             }
 
+        override suspend fun updateGalleryUri(
+            snapId: String,
+            galleryUri: String,
+        ): AppResult<Unit> =
+            withContext(ioDispatcher) {
+                runAppCatching {
+                    writeMutex.withLock {
+                        snapDao.updateGalleryUri(snapId = snapId, galleryUri = galleryUri)
+                    }
+                }
+            }
+
         override suspend fun markPendingDelete(snapId: String): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {

@@ -4,7 +4,10 @@ import android.Manifest
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.os.Looper
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -18,6 +21,9 @@ import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeRight
+import me.azraftaohid.snapnote.feature.captures.CapturesSemantics
+import java.io.File
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
@@ -169,54 +175,94 @@ class ExampleRobolectricTest {
     }
 
     @Test
-    fun repository_nonDestructiveSave_and_thumbnailCache_workReliability() = runBlocking {
-        val repository = repo()
-
-        repository.updatePostCaptureBehavior(PostCaptureBehavior.FREEHAND_SKETCH)
-        val updated = repository.settingsFlow.first()
-        assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, updated.postCaptureBehavior)
-
-        val base = Bitmap.createBitmap(400, 500, Bitmap.Config.ARGB_8888)
-        val strokes = listOf(
-            SketchStroke(
-                id = "s1",
-                points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
-                colorArgb = 0xFFFF8A2B.toInt(),
-                strokeWidthDp = 6f,
-                brushType = BrushType.ARROW_CALLOUT
+    fun recentCaptures_reEditingSnap_updatesDisplayedCardImageForSameSnapId() {
+        val base = Bitmap.createBitmap(320, 420, Bitmap.Config.ARGB_8888).apply {
+            eraseColor(android.graphics.Color.rgb(24, 48, 96))
+        }
+        val initialSnap = runBlocking {
+            repo().renderAndSaveSnap(
+                baseBitmap = base,
+                strokes = emptyList(),
+                textOverlays = listOf(
+                    TextOverlayItem(
+                        id = "t_initial",
+                        text = "Original Shot",
+                        normalizedX = 0.5f,
+                        normalizedY = 0.18f
+                    )
+                ),
+                stampTimestamp = false
             )
-        )
-        val texts = listOf(
-            TextOverlayItem(
-                id = "t1",
-                text = "Annotated Frame",
-                normalizedX = 0.5f,
-                normalizedY = 0.5f
-            )
-        )
+        }
+        composeTestRule.waitForIdle()
 
-        val savedItem = repository.renderAndSaveSnap(
-            baseBitmap = base,
-            strokes = strokes,
-            textOverlays = texts,
-            stampTimestamp = true
-        )
-        assertNotNull(savedItem)
-        assertTrue(savedItem.baseFilePath.isNotBlank())
-        assertEquals(1, savedItem.textOverlays.size)
-        assertEquals("Annotated Frame", savedItem.textOverlays.first().text)
-        assertEquals(1, savedItem.strokes.size)
+        // 1. Open Recent Captures and wait for Coil AsyncImage to load initialSnap's render file
+        val initialRenderFileName = File(initialSnap.filePath).name
+        val initialRenderedBmp = BitmapFactory.decodeFile(initialSnap.filePath)
+        assertNotNull(initialRenderedBmp)
 
-        val loadedBase = repository.loadBaseBitmapForSnap(savedItem)
-        assertNotNull(loadedBase)
-        assertEquals(400, loadedBase?.width)
-        assertEquals(500, loadedBase?.height)
+        composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("saved_snap_card_${initialSnap.id}").assertIsDisplayed()
 
-        val decodedThumb = repository.getThumbnailBitmap(savedItem.filePath)
-        assertNotNull(decodedThumb)
-        // Synchronous cache lookup must return the hot bitmap immediately without disk I/O
-        val cachedSync = repository.getCachedThumbnail(savedItem.filePath)
-        assertNotNull(cachedSync)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule
+                    .onNodeWithTag("snap_card_image_${initialSnap.id}", useUnmergedTree = true)
+                    .assert(SemanticsMatcher.expectValue(CapturesSemantics.LoadedRenderFileKey, initialRenderFileName))
+                true
+            }.getOrDefault(false)
+        }
+
+        // 2. Tap the card to re-edit the same snap in Studio, draw a bold stroke, and save
+        composeTestRule.onNodeWithTag("saved_snap_card_${initialSnap.id}").performClick()
+        waitForStudioCanvas()
+
+        composeTestRule.onNodeWithTag("mode_tab_sketch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_brush_color_2").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("sketch_drawing_surface").performTouchInput {
+            swipeRight(startX = left + width * 0.1f, endX = left + width * 0.9f)
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("save_snap_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_confirmation_banner").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        val updatedSnap = repo().savedSnaps.value.first { it.id == initialSnap.id }
+        val updatedRenderFileName = File(updatedSnap.filePath).name
+        assertTrue(updatedRenderFileName != initialRenderFileName)
+        val updatedRenderedBmp = BitmapFactory.decodeFile(updatedSnap.filePath)
+        assertNotNull(updatedRenderedBmp)
+        assertTrue(!initialRenderedBmp.sameAs(updatedRenderedBmp))
+
+        // 3. Navigate back to Captures and confirm LazyColumn card for the SAME snap.id loads the updated render file
+        composeTestRule.runOnUiThread {
+            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("saved_snap_card_${initialSnap.id}").assertIsDisplayed()
+
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule
+                    .onNodeWithTag("snap_card_image_${initialSnap.id}", useUnmergedTree = true)
+                    .assert(SemanticsMatcher.expectValue(CapturesSemantics.LoadedRenderFileKey, updatedRenderFileName))
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule
+            .onNodeWithTag("snap_card_image_${initialSnap.id}", useUnmergedTree = true)
+            .assert(SemanticsMatcher.expectValue(CapturesSemantics.LoadedRenderFileKey, updatedRenderFileName))
     }
 
     @Test
@@ -296,7 +342,13 @@ class ExampleRobolectricTest {
 
         // Tapping UNDO restores the card intact
         composeTestRule.onNodeWithText("UNDO").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
 
         // Deleting again and verifying empty-state CTA returns cleanly to Camera Viewfinder

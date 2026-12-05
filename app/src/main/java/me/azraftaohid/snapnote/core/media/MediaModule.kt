@@ -12,4 +12,8 @@ abstract class MediaModule {
     @Binds
     @Singleton
     abstract fun bindBoundedBitmapDecoder(impl: DefaultBoundedBitmapDecoder): BoundedBitmapDecoder
+
+    @Binds
+    @Singleton
+    abstract fun bindMediaStoreClient(impl: ContentResolverMediaStoreClient): MediaStoreClient
 }

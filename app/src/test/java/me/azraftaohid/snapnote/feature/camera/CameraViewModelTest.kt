@@ -425,6 +425,11 @@ private class FakeCameraSnapRepository : SnapRepository {
         createdAtMillis: Long?,
     ): AppResult<Snap> = AppResult.Error(UnsupportedOperationException())
 
+    override suspend fun updateGalleryUri(
+        snapId: String,
+        galleryUri: String,
+    ): AppResult<Unit> = AppResult.Success(Unit)
+
     override suspend fun markPendingDelete(snapId: String): AppResult<Unit> = AppResult.Success(Unit)
 
     override suspend fun undoPendingDelete(snapId: String): AppResult<Unit> = AppResult.Success(Unit)

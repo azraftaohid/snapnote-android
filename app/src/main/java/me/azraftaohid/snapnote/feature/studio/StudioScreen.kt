@@ -1,9 +1,7 @@
 package me.azraftaohid.snapnote.feature.studio
 
 import android.content.ActivityNotFoundException
-import android.content.ClipData
 import android.content.Context
-import android.content.Intent
 import android.view.HapticFeedbackConstants
 import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
@@ -92,7 +90,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.core.content.FileProvider
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
@@ -100,6 +97,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.labelRes
+import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
@@ -125,6 +123,7 @@ fun StudioRoute(
     key: StudioKey,
     annotationRenderer: AnnotationRenderer,
     fontProvider: FontProvider,
+    shareIntentFactory: ShareIntentFactory,
     onNavigateBack: () -> Unit,
     onNavigateToCamera: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -183,7 +182,21 @@ fun StudioRoute(
     LaunchedEffect(uiState.pendingShareRequest) {
         val request = uiState.pendingShareRequest ?: return@LaunchedEffect
         viewModel.onShareHandled()
-        val launched = launchShareIntent(context, request, shareChooserTitle)
+        val launched =
+            try {
+                val chooser =
+                    shareIntentFactory.createShareChooserIntent(
+                        file = File(request.filePath),
+                        caption = request.caption,
+                        chooserTitle = shareChooserTitle,
+                    )
+                context.startActivity(chooser)
+                true
+            } catch (_: ActivityNotFoundException) {
+                false
+            } catch (_: IllegalArgumentException) {
+                false
+            }
         if (!launched) {
             viewModel.onShareFailed()
         }
@@ -854,7 +867,15 @@ fun StudioScreen(
                             modifier = Modifier.size(18.dp),
                         )
                         Text(
-                            text = stringResource(R.string.studio_saved_confirmation),
+                            text =
+                                stringResource(
+                                    when (uiState.saveConfirmation) {
+                                        StudioSaveConfirmation.SAVED_TO_GALLERY ->
+                                            R.string.studio_saved_to_gallery_confirmation
+                                        StudioSaveConfirmation.SAVED_IN_APP_ONLY ->
+                                            R.string.studio_saved_in_app_only_confirmation
+                                    },
+                                ),
                             style = MaterialTheme.typography.labelLarge,
                             color = Color.White,
                         )
@@ -978,34 +999,3 @@ private fun Modifier.textTransformPointerInput(
             }
         }
     }
-
-private fun launchShareIntent(
-    context: Context,
-    request: StudioShareRequest,
-    chooserTitle: String,
-): Boolean {
-    val file = File(request.filePath)
-    if (!file.isFile) return false
-    return try {
-        val uri =
-            FileProvider.getUriForFile(
-                context,
-                "${context.packageName}.fileprovider",
-                file,
-            )
-        val shareIntent =
-            Intent(Intent.ACTION_SEND).apply {
-                type = "image/jpeg"
-                putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_TEXT, request.caption)
-                clipData = ClipData.newRawUri(request.caption, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-        context.startActivity(Intent.createChooser(shareIntent, chooserTitle))
-        true
-    } catch (_: ActivityNotFoundException) {
-        false
-    } catch (_: IllegalArgumentException) {
-        false
-    }
-}

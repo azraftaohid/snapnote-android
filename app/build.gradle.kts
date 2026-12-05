@@ -94,7 +94,6 @@ ktlint {
   filter {
     // Legacy file-path exclusions only (shrink each phase; remove completely in P7).
     exclude("me/azraftaohid/snapnote/data/SnapNoteRepository.kt")
-    exclude("me/azraftaohid/snapnote/ui/RecentCapturesScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/StudioHeaderComponents.kt")
     exclude("me/azraftaohid/snapnote/ui/theme/Color.kt")
     exclude("me/azraftaohid/snapnote/ExampleRobolectricTest.kt")
@@ -128,6 +127,7 @@ dependencies {
   implementation(libs.androidx.navigation3.ui)
   implementation(libs.androidx.room.ktx)
   implementation(libs.androidx.room.runtime)
+  implementation(libs.coil.compose)
   implementation(libs.hilt.android)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)

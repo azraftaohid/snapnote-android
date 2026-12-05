@@ -52,6 +52,8 @@ interface SnapFileStore {
     fun listSnapFiles(): List<String>
 
     fun listDraftFiles(): List<String>
+
+    fun purgeExpiredSharedFiles(cutoffMillis: Long): Int
 }
 
 @Singleton
@@ -136,6 +138,20 @@ class DefaultSnapFileStore(
     override fun listSnapFiles(): List<String> = listRegularFiles(snapsDir)
 
     override fun listDraftFiles(): List<String> = listRegularFiles(draftsDir)
+
+    override fun purgeExpiredSharedFiles(cutoffMillis: Long): Int {
+        val dir = sharedDir
+        if (!dir.isDirectory) return 0
+        var deletedCount = 0
+        dir.listFiles()?.forEach { file ->
+            if (file.isFile && !file.name.startsWith(TEMP_PREFIX) && file.lastModified() < cutoffMillis) {
+                if (file.delete()) {
+                    deletedCount++
+                }
+            }
+        }
+        return deletedCount
+    }
 
     private fun listRegularFiles(dir: File): List<String> {
         if (!dir.isDirectory) return emptyList()

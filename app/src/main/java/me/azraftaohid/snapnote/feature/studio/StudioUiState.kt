@@ -24,6 +24,11 @@ enum class StudioSnackbarEvent {
     SHARE_FAILED,
 }
 
+enum class StudioSaveConfirmation {
+    SAVED_TO_GALLERY,
+    SAVED_IN_APP_ONLY,
+}
+
 data class StudioShareRequest(
     val filePath: String,
     val caption: String,
@@ -60,6 +65,7 @@ data class StudioUiState(
     val showDiscardDialog: Boolean = false,
     val pendingExitTarget: StudioExitTarget? = null,
     val savedBannerVisible: Boolean = false,
+    val saveConfirmation: StudioSaveConfirmation = StudioSaveConfirmation.SAVED_TO_GALLERY,
     val snackbarEvent: StudioSnackbarEvent? = null,
     val pendingShareRequest: StudioShareRequest? = null,
     val pendingNavigation: StudioNavigationEvent? = null,

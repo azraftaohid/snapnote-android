@@ -114,7 +114,13 @@ class NavigationRecreateTest {
 
         // Camera -> Captures -> Studio -> Settings
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
-        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             runCatching {

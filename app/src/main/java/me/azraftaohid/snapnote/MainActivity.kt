@@ -12,6 +12,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import dagger.hilt.android.AndroidEntryPoint
 import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
+import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 import me.azraftaohid.snapnote.feature.camera.CameraSessionController
@@ -31,6 +32,9 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var fontProvider: FontProvider
 
+    @Inject
+    lateinit var shareIntentFactory: ShareIntentFactory
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -48,6 +52,7 @@ class MainActivity : ComponentActivity() {
                             cameraSurfaceConnector = cameraSessionController,
                             annotationRenderer = annotationRenderer,
                             fontProvider = fontProvider,
+                            shareIntentFactory = shareIntentFactory,
                         )
                     }
                 }

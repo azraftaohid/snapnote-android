@@ -1,13 +1,12 @@
 package me.azraftaohid.snapnote.navigation
 
-import android.content.Intent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavKey
@@ -15,35 +14,31 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 import me.azraftaohid.snapnote.feature.camera.CameraPreviewSurfaceConnector
 import me.azraftaohid.snapnote.feature.camera.CameraRoute
+import me.azraftaohid.snapnote.feature.captures.CapturesRoute
 import me.azraftaohid.snapnote.feature.settings.SettingsRoute
 import me.azraftaohid.snapnote.feature.studio.StudioRoute
-import me.azraftaohid.snapnote.ui.RecentCapturesScreen
-import me.azraftaohid.snapnote.ui.SnapNoteViewModel
 
 @Composable
 fun SnapNoteNavHost(
     cameraSurfaceConnector: CameraPreviewSurfaceConnector,
     annotationRenderer: AnnotationRenderer,
     fontProvider: FontProvider,
+    shareIntentFactory: ShareIntentFactory,
     backStack: NavBackStack<NavKey> = rememberNavBackStack(CameraKey),
-    legacyViewModel: SnapNoteViewModel = hiltViewModel(),
 ) {
-    val context = LocalContext.current
-    val uiState by legacyViewModel.uiState.collectAsStateWithLifecycle()
-    val savedSnaps by legacyViewModel.savedSnaps.collectAsStateWithLifecycle()
-    val isSnapsLoaded by legacyViewModel.isSnapsLoaded.collectAsStateWithLifecycle()
-
     val recentCapturesListState = rememberLazyListState()
+    var pendingGalleryScrollToTop by rememberSaveable { mutableStateOf(false) }
     val currentTop = backStack.lastOrNull()
 
-    LaunchedEffect(currentTop, uiState.pendingGalleryScrollToTop) {
-        if (currentTop is CapturesKey && uiState.pendingGalleryScrollToTop) {
+    LaunchedEffect(currentTop, pendingGalleryScrollToTop) {
+        if (currentTop is CapturesKey && pendingGalleryScrollToTop) {
             recentCapturesListState.scrollToItem(0, 0)
-            legacyViewModel.consumeGalleryScrollToTop()
+            pendingGalleryScrollToTop = false
         }
     }
 
@@ -54,9 +49,6 @@ fun SnapNoteNavHost(
     }
 
     val popTopEntry: () -> Unit = {
-        if (backStack.lastOrNull() is CapturesKey) {
-            legacyViewModel.closeRecentCaptures()
-        }
         if (backStack.size > 1) {
             backStack.removeAt(backStack.lastIndex)
         }
@@ -86,7 +78,6 @@ fun SnapNoteNavHost(
                         },
                         onOpenSettings = openSettings,
                         onOpenRecentCaptures = {
-                            legacyViewModel.openRecentCaptures()
                             if (backStack.lastOrNull() != CapturesKey) {
                                 backStack.add(CapturesKey)
                             }
@@ -95,39 +86,18 @@ fun SnapNoteNavHost(
                 }
 
                 entry<CapturesKey> {
-                    RecentCapturesScreen(
-                        savedSnaps = savedSnaps,
-                        isSnapsLoaded = isSnapsLoaded,
-                        pendingDeleteSnap = uiState.pendingDeleteSnap,
-                        openingSnapId = uiState.openingSnapId,
-                        galleryErrorMessage = uiState.galleryErrorMessage,
+                    CapturesRoute(
                         listState = recentCapturesListState,
-                        onGetCachedThumbnail = { filePath -> legacyViewModel.getCachedThumbnail(filePath) },
-                        onLoadThumbnail = { filePath -> legacyViewModel.loadThumbnail(filePath) },
+                        shareIntentFactory = shareIntentFactory,
                         onNavigateBack = popTopEntry,
-                        onOpenInEditor = { item ->
-                            legacyViewModel.prepareDraftForSavedSnap(item) { draftId, snapId ->
-                                backStack.add(
-                                    StudioKey(
-                                        draftId = draftId,
-                                        snapId = snapId,
-                                    ),
-                                )
-                            }
+                        onOpenStudio = { draftId, snapId ->
+                            backStack.add(
+                                StudioKey(
+                                    draftId = draftId,
+                                    snapId = snapId,
+                                ),
+                            )
                         },
-                        onShareSnap = { item ->
-                            legacyViewModel.shareExistingSnap(item) { shareIntent ->
-                                runCatching {
-                                    context.startActivity(
-                                        Intent.createChooser(shareIntent, "Share Annotated Photo"),
-                                    )
-                                }
-                            }
-                        },
-                        onRequestDeleteSnap = { item -> legacyViewModel.requestDeleteSnap(item) },
-                        onUndoDelete = { legacyViewModel.undoPendingDelete() },
-                        onCommitDelete = { legacyViewModel.commitPendingDelete() },
-                        onDismissGalleryError = { legacyViewModel.dismissGalleryError() },
                     )
                 }
 
@@ -136,12 +106,13 @@ fun SnapNoteNavHost(
                         key = key,
                         annotationRenderer = annotationRenderer,
                         fontProvider = fontProvider,
+                        shareIntentFactory = shareIntentFactory,
                         onNavigateBack = popTopEntry,
                         onNavigateToCamera = popToCamera,
                         onOpenSettings = openSettings,
                         onSnapSaved = { isNewSnap ->
                             if (isNewSnap) {
-                                legacyViewModel.markNewSnapSaved()
+                                pendingGalleryScrollToTop = true
                             }
                         },
                     )
