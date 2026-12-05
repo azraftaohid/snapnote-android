@@ -123,10 +123,10 @@ Tasks
    to an explicit **allow-list** (`<include domain="file" path="datastore/" />` only). Add `BackupRulesTest`.
 
 Done
-- [ ] `grep -rn "snaps_index\|absolutePath" app/src/main` → no persistence hits; `snaps_index.json` banned by test.
-- [ ] Concurrent save/delete test ends with consistent DB + file set; re-save keeps `createdAtMillis` and list position.
-- [ ] Deleting then killing process (new repo instance) never resurrects the snap; startup sweep leaves < 7-day drafts intact.
-- [ ] `BackupRulesTest` verifies strict `datastore/` allow-list in both XML files.
+- [x] `grep -rn "snaps_index\|absolutePath" app/src/main` → no persistence hits; `snaps_index.json` banned by test.
+- [x] Concurrent save/delete test ends with consistent DB + file set; re-save keeps `createdAtMillis` and list position.
+- [x] Deleting then killing process (new repo instance) never resurrects the snap; startup sweep leaves < 7-day drafts intact.
+- [x] `BackupRulesTest` verifies strict `datastore/` allow-list in both XML files.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….core.database.*" --tests "….core.storage.*" --tests "….core.data.SnapRepositoryTest" --tests "….core.data.DraftRepositoryTest" --tests "….BackupRulesTest"`
 

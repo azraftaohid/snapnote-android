@@ -120,3 +120,32 @@ data class SavedSnapItem(
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val strokes: List<SketchStroke> = emptyList(),
 )
+
+data class AnnotationDoc(
+    val textOverlays: List<TextOverlayItem> = emptyList(),
+    val strokes: List<SketchStroke> = emptyList(),
+)
+
+data class Snap(
+    val id: String,
+    val baseFile: String,
+    val renderFile: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val galleryUri: String? = null,
+    val width: Int,
+    val height: Int,
+    val caption: String,
+    val annotations: AnnotationDoc = AnnotationDoc(),
+)
+
+data class Draft(
+    val id: String,
+    val snapId: String? = null,
+    val baseFile: String,
+    val createdAtMillis: Long,
+    val updatedAtMillis: Long,
+    val width: Int,
+    val height: Int,
+    val annotations: AnnotationDoc = AnnotationDoc(),
+)

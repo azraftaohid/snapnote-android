@@ -113,9 +113,9 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
-    fun mainSources_containNoComExampleOrGlobalScope() {
+    fun mainSources_containNoForbiddenTokens() {
         val violations = mutableListOf<String>()
-        val forbiddenTokens = listOf("com.example", "GlobalScope")
+        val forbiddenTokens = listOf("com.example", "GlobalScope", "snaps_index.json")
         mainKotlinFiles().forEach { file ->
             file.readLines().forEachIndexed { idx, line ->
                 forbiddenTokens.forEach { token ->

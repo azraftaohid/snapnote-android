@@ -26,26 +26,29 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.ApplicationScope
 import me.azraftaohid.snapnote.core.common.IoDispatcher
 import me.azraftaohid.snapnote.core.data.SettingsRepository
+import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.SavedSnapItem
 import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.rendering.FontProvider
+import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import java.io.File
-import java.io.FileOutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.UUID
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.max
@@ -58,23 +61,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
-import org.json.JSONObject
 
 @Singleton
 class SnapNoteRepository @Inject constructor(
     @param:ApplicationContext private val appContext: Context,
     private val settingsRepository: SettingsRepository,
+    private val snapRepository: SnapRepository,
+    private val snapFileStore: SnapFileStore,
     private val fontProvider: FontProvider,
     @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     @param:ApplicationScope private val appScope: CoroutineScope,
 ) {
-
-    private val indexMutex = Mutex()
 
     // In-memory LRU cache for thumbnails (allocated ~16MB max)
     private val thumbnailCache = object : LruCache<String, Bitmap>(16 * 1024) {
@@ -91,15 +91,12 @@ class SnapNoteRepository @Inject constructor(
     private val _isSnapsLoaded = MutableStateFlow(false)
     val isSnapsLoaded: StateFlow<Boolean> = _isSnapsLoaded.asStateFlow()
 
-    private val snapsDir: File
-        get() = File(appContext.filesDir, "snaps").apply { if (!exists()) mkdirs() }
-
-    private val indexFile: File
-        get() = File(appContext.filesDir, "snaps_index.json")
-
     init {
         appScope.launch(ioDispatcher) {
-            loadSavedSnapsFromDisk()
+            snapRepository.snaps.collect { snaps ->
+                _savedSnaps.value = snaps.map { it.toSavedSnapItem() }
+                _isSnapsLoaded.value = true
+            }
         }
     }
 
@@ -294,20 +291,17 @@ class SnapNoteRepository @Inject constructor(
     }
 
     /**
-     * Loads the clean unannotated base bitmap for non-destructive re-editing, falling back
-     * to the rendered file path if a legacy snap has no separate base file.
+     * Loads the clean unannotated base bitmap for non-destructive re-editing.
      */
-    suspend fun loadBaseBitmapForSnap(item: SavedSnapItem): Bitmap? = withContext(Dispatchers.IO) {
-        val candidatePath = if (item.baseFilePath.isNotBlank() && File(item.baseFilePath).exists()) {
-            item.baseFilePath
-        } else {
-            item.filePath
+    suspend fun loadBaseBitmapForSnap(item: SavedSnapItem): Bitmap? = withContext(ioDispatcher) {
+        if (item.baseFilePath.isBlank() || !File(item.baseFilePath).exists()) {
+            return@withContext null
         }
         runCatching {
             val opts = BitmapFactory.Options().apply {
                 inPreferredConfig = Bitmap.Config.ARGB_8888
             }
-            BitmapFactory.decodeFile(candidatePath, opts)
+            BitmapFactory.decodeFile(item.baseFilePath, opts)
         }.getOrNull()
     }
 
@@ -317,7 +311,7 @@ class SnapNoteRepository @Inject constructor(
         textOverlays: List<TextOverlayItem>,
         stampTimestamp: Boolean,
         existingSnapId: String? = null
-    ): SavedSnapItem = withContext(Dispatchers.IO) {
+    ): SavedSnapItem = withContext(ioDispatcher) {
         val rendered = renderAnnotatedBitmap(
             baseBitmap = baseBitmap,
             strokes = strokes,
@@ -325,45 +319,7 @@ class SnapNoteRepository @Inject constructor(
             stampTimestamp = stampTimestamp
         )
 
-        val now = System.currentTimeMillis()
-        val snapId = existingSnapId ?: UUID.randomUUID().toString()
-
-        // 1. Save rendered composite JPEG
-        val renderedFileName = "snapnote_${now}.jpg"
-        val destFile = File(snapsDir, renderedFileName)
-        FileOutputStream(destFile).use { out ->
-            rendered.compress(Bitmap.CompressFormat.JPEG, 94, out)
-        }
-
-        // 2. Save clean unannotated base frame for non-destructive re-editing
-        val existingItem = existingSnapId?.let { id -> _savedSnaps.value.find { it.id == id } }
-        val baseDestFile = if (existingItem != null &&
-            existingItem.baseFilePath.isNotBlank() &&
-            File(existingItem.baseFilePath).exists()
-        ) {
-            File(existingItem.baseFilePath)
-        } else {
-            val baseFileName = "snapnote_base_${now}.jpg"
-            File(snapsDir, baseFileName).also { file ->
-                FileOutputStream(file).use { out ->
-                    baseBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
-                }
-            }
-        }
-
-        // Remove outdated rendered file if updating an existing snap
-        if (existingItem != null && existingItem.filePath != destFile.absolutePath) {
-            synchronized(thumbnailCache) {
-                thumbnailCache.remove(existingItem.filePath)
-            }
-            runCatching { File(existingItem.filePath).delete() }
-        }
-
-        // Export a copy to MediaStore Pictures/SnapNote so it is accessible in device gallery
-        runCatching {
-            saveToMediaStore(rendered, renderedFileName)
-        }
-
+        val previousItem = existingSnapId?.let { id -> _savedSnaps.value.find { it.id == id } }
         val nonEmptyTexts = textOverlays.filter { it.text.isNotBlank() }
         val summary = when {
             nonEmptyTexts.isNotEmpty() -> nonEmptyTexts.joinToString(" • ") { it.text.trim() }
@@ -371,58 +327,78 @@ class SnapNoteRepository @Inject constructor(
             else -> "Captured frame"
         }
 
-        val item = SavedSnapItem(
-            id = snapId,
-            filePath = destFile.absolutePath,
-            baseFilePath = baseDestFile.absolutePath,
-            createdAtMillis = now,
-            primaryCaption = summary,
-            textLayerCount = nonEmptyTexts.size,
-            strokeCount = strokes.size,
+        val saveResult = snapRepository.saveSnap(
+            snapId = existingSnapId,
+            baseFileWriter = { out ->
+                baseBitmap.compress(Bitmap.CompressFormat.JPEG, 92, out)
+            },
+            renderFileWriter = { out ->
+                rendered.compress(Bitmap.CompressFormat.JPEG, 94, out)
+            },
             width = rendered.width,
             height = rendered.height,
-            textOverlays = nonEmptyTexts,
-            strokes = strokes
+            caption = summary,
+            annotations = AnnotationDoc(
+                textOverlays = nonEmptyTexts,
+                strokes = strokes
+            )
         )
+        val savedSnap = when (saveResult) {
+            is AppResult.Success -> saveResult.value
+            is AppResult.Error -> throw saveResult.cause
+        }
 
-        val filtered = _savedSnaps.value.filterNot { it.id == snapId }
-        val updated = listOf(item) + filtered
-        _savedSnaps.value = updated
-        persistSnapsIndex(updated)
+        if (previousItem != null) {
+            synchronized(thumbnailCache) {
+                thumbnailCache.remove(previousItem.filePath)
+            }
+        }
+
+        // Export a copy to MediaStore Pictures/SnapNote so it is accessible in device gallery
+        runCatching {
+            saveToMediaStore(rendered, savedSnap.renderFile)
+        }
+
+        val item = savedSnap.toSavedSnapItem()
+        _savedSnaps.value = snapRepository.snaps.first().map { it.toSavedSnapItem() }
+        _isSnapsLoaded.value = true
         item
     }
 
     fun deleteSavedSnap(snapId: String) {
         val target = _savedSnaps.value.find { it.id == snapId } ?: return
-        val updated = _savedSnaps.value.filterNot { it.id == snapId }
-        _savedSnaps.value = updated
+        _savedSnaps.value = _savedSnaps.value.filterNot { it.id == snapId }
         appScope.launch(ioDispatcher) {
             synchronized(thumbnailCache) {
                 thumbnailCache.remove(target.filePath)
             }
-            runCatching { File(target.filePath).delete() }
-            if (target.baseFilePath.isNotBlank()) {
-                runCatching { File(target.baseFilePath).delete() }
-            }
-            persistSnapsIndex(updated)
+            snapRepository.deleteSnapImmediately(snapId)
         }
     }
 
-    suspend fun clearAllSavedSnaps() = withContext(Dispatchers.IO) {
-        val existing = _savedSnaps.value
+    suspend fun clearAllSavedSnaps() = withContext(ioDispatcher) {
+        snapRepository.clearAllSnaps()
         _savedSnaps.value = emptyList()
         synchronized(thumbnailCache) {
             thumbnailCache.evictAll()
         }
-        existing.forEach { item ->
-            runCatching { File(item.filePath).delete() }
-            if (item.baseFilePath.isNotBlank()) {
-                runCatching { File(item.baseFilePath).delete() }
-            }
-        }
-        persistSnapsIndex(emptyList())
         _isSnapsLoaded.value = true
     }
+
+    private fun Snap.toSavedSnapItem(): SavedSnapItem =
+        SavedSnapItem(
+            id = id,
+            filePath = snapFileStore.resolveSnapFile(renderFile).path,
+            baseFilePath = snapFileStore.resolveSnapFile(baseFile).path,
+            createdAtMillis = createdAtMillis,
+            primaryCaption = caption,
+            textLayerCount = annotations.textOverlays.size,
+            strokeCount = annotations.strokes.size,
+            width = width,
+            height = height,
+            textOverlays = annotations.textOverlays,
+            strokes = annotations.strokes
+        )
 
     fun createShareIntent(snapItem: SavedSnapItem): Intent? {
         val file = File(snapItem.filePath)
@@ -729,167 +705,5 @@ class SnapNoteRepository @Inject constructor(
         contentValues.clear()
         contentValues.put(MediaStore.MediaColumns.IS_PENDING, 0)
         resolver.update(uri, contentValues, null, null)
-    }
-
-    private suspend fun loadSavedSnapsFromDisk() = withContext(Dispatchers.IO) {
-        indexMutex.withLock {
-            try {
-                if (!indexFile.exists()) {
-                    _savedSnaps.value = emptyList()
-                    return@withLock
-                }
-                runCatching {
-                    val raw = indexFile.readText()
-                    val arr = JSONArray(raw)
-                    val loaded = mutableListOf<SavedSnapItem>()
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.getJSONObject(i)
-                        val path = obj.getString("filePath")
-                        if (File(path).exists()) {
-                            val texts = parseTextOverlaysJson(obj.optJSONArray("textOverlays"))
-                            val strokes = parseStrokesJson(obj.optJSONArray("strokes"))
-                            loaded.add(
-                                SavedSnapItem(
-                                    id = obj.getString("id"),
-                                    filePath = path,
-                                    baseFilePath = obj.optString("baseFilePath", ""),
-                                    createdAtMillis = obj.getLong("createdAtMillis"),
-                                    primaryCaption = obj.getString("primaryCaption"),
-                                    textLayerCount = obj.optInt("textLayerCount", texts.size),
-                                    strokeCount = obj.optInt("strokeCount", strokes.size),
-                                    width = obj.optInt("width", 1080),
-                                    height = obj.optInt("height", 1440),
-                                    textOverlays = texts,
-                                    strokes = strokes
-                                )
-                            )
-                        }
-                    }
-                    _savedSnaps.value = loaded
-                }
-            } finally {
-                _isSnapsLoaded.value = true
-            }
-        }
-    }
-
-    private suspend fun persistSnapsIndex(items: List<SavedSnapItem>) = withContext(Dispatchers.IO) {
-        indexMutex.withLock {
-            runCatching {
-                val arr = JSONArray()
-                for (item in items) {
-                    val textsArr = JSONArray()
-                    for (t in item.textOverlays) {
-                        textsArr.put(
-                            JSONObject().apply {
-                                put("id", t.id)
-                                put("text", t.text)
-                                put("normalizedX", t.normalizedX.toDouble())
-                                put("normalizedY", t.normalizedY.toDouble())
-                                put("colorArgb", t.colorArgb)
-                                put("fontSizeSp", t.fontSizeSp.toDouble())
-                                put("bgStyle", t.bgStyle.name)
-                                put("fontOption", t.fontOption.name)
-                            }
-                        )
-                    }
-                    val strokesArr = JSONArray()
-                    for (s in item.strokes) {
-                        val ptsArr = JSONArray()
-                        for (pt in s.points) {
-                            ptsArr.put(
-                                JSONObject().apply {
-                                    put("x", pt.x.toDouble())
-                                    put("y", pt.y.toDouble())
-                                }
-                            )
-                        }
-                        strokesArr.put(
-                            JSONObject().apply {
-                                put("id", s.id)
-                                put("colorArgb", s.colorArgb)
-                                put("strokeWidthDp", s.strokeWidthDp.toDouble())
-                                put("brushType", s.brushType.name)
-                                put("points", ptsArr)
-                            }
-                        )
-                    }
-
-                    val obj = JSONObject().apply {
-                        put("id", item.id)
-                        put("filePath", item.filePath)
-                        put("baseFilePath", item.baseFilePath)
-                        put("createdAtMillis", item.createdAtMillis)
-                        put("primaryCaption", item.primaryCaption)
-                        put("textLayerCount", item.textLayerCount)
-                        put("strokeCount", item.strokeCount)
-                        put("width", item.width)
-                        put("height", item.height)
-                        put("textOverlays", textsArr)
-                        put("strokes", strokesArr)
-                    }
-                    arr.put(obj)
-                }
-                indexFile.writeText(arr.toString())
-            }
-        }
-    }
-
-    private fun parseTextOverlaysJson(arr: JSONArray?): List<TextOverlayItem> {
-        if (arr == null) return emptyList()
-        val result = mutableListOf<TextOverlayItem>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            result.add(
-                TextOverlayItem(
-                    id = obj.optString("id", UUID.randomUUID().toString()),
-                    text = obj.optString("text", ""),
-                    normalizedX = obj.optDouble("normalizedX", 0.5).toFloat(),
-                    normalizedY = obj.optDouble("normalizedY", 0.42).toFloat(),
-                    colorArgb = obj.optInt("colorArgb", 0xFFFFFFFF.toInt()),
-                    fontSizeSp = obj.optDouble("fontSizeSp", 24.0).toFloat(),
-                    bgStyle = runCatching {
-                        TextBgStyle.valueOf(obj.optString("bgStyle"))
-                    }.getOrDefault(TextBgStyle.TRANSLUCENT_PILL),
-                    fontOption = runCatching {
-                        TextFontOption.valueOf(obj.optString("fontOption"))
-                    }.getOrDefault(TextFontOption.DISPLAY_GROTESK)
-                )
-            )
-        }
-        return result
-    }
-
-    private fun parseStrokesJson(arr: JSONArray?): List<SketchStroke> {
-        if (arr == null) return emptyList()
-        val result = mutableListOf<SketchStroke>()
-        for (i in 0 until arr.length()) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val ptsArr = obj.optJSONArray("points") ?: continue
-            val pts = mutableListOf<NormalizedPoint>()
-            for (j in 0 until ptsArr.length()) {
-                val ptObj = ptsArr.optJSONObject(j) ?: continue
-                pts.add(
-                    NormalizedPoint(
-                        x = ptObj.optDouble("x", 0.0).toFloat(),
-                        y = ptObj.optDouble("y", 0.0).toFloat()
-                    )
-                )
-            }
-            if (pts.isNotEmpty()) {
-                result.add(
-                    SketchStroke(
-                        id = obj.optString("id", UUID.randomUUID().toString()),
-                        points = pts,
-                        colorArgb = obj.optInt("colorArgb", 0xFFFF8A2B.toInt()),
-                        strokeWidthDp = obj.optDouble("strokeWidthDp", 6.0).toFloat(),
-                        brushType = runCatching {
-                            BrushType.valueOf(obj.optString("brushType"))
-                        }.getOrDefault(BrushType.INK_PEN)
-                    )
-                )
-            }
-        }
-        return result
     }
 }

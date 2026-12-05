@@ -6,6 +6,7 @@ plugins {
   alias(libs.plugins.ktlint)
   alias(libs.plugins.ksp)
   alias(libs.plugins.hilt.android)
+  alias(libs.plugins.androidx.room)
 }
 
 android {
@@ -83,6 +84,10 @@ kotlin {
   }
 }
 
+room {
+  schemaDirectory("$projectDir/schemas")
+}
+
 ktlint {
   android.set(true)
   filter {
@@ -123,15 +128,19 @@ dependencies {
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)
   implementation(libs.androidx.lifecycle.viewmodel.compose)
+  implementation(libs.androidx.room.ktx)
+  implementation(libs.androidx.room.runtime)
   implementation(libs.hilt.android)
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
 
+  ksp(libs.androidx.room.compiler)
   ksp(libs.hilt.compiler)
 
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)
   testImplementation(libs.androidx.junit)
+  testImplementation(libs.androidx.room.testing)
   testImplementation(libs.hilt.android.testing)
   testImplementation(libs.junit)
   testImplementation(libs.kotlinx.coroutines.test)

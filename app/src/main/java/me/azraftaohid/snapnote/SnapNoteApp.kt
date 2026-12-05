@@ -3,9 +3,31 @@ package me.azraftaohid.snapnote
 import android.app.Application
 import android.os.StrictMode
 import dagger.hilt.android.HiltAndroidApp
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import me.azraftaohid.snapnote.core.common.ApplicationScope
+import me.azraftaohid.snapnote.core.common.IoDispatcher
+import me.azraftaohid.snapnote.core.data.DraftRepository
+import me.azraftaohid.snapnote.core.data.SnapRepository
+import javax.inject.Inject
 
 @HiltAndroidApp
 class SnapNoteApp : Application() {
+    @Inject
+    lateinit var snapRepository: SnapRepository
+
+    @Inject
+    lateinit var draftRepository: DraftRepository
+
+    @Inject
+    @ApplicationScope
+    lateinit var appScope: CoroutineScope
+
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
+
     override fun onCreate() {
         super.onCreate()
         if (BuildConfig.DEBUG) {
@@ -24,6 +46,10 @@ class SnapNoteApp : Application() {
                     .penaltyLog()
                     .build(),
             )
+        }
+        appScope.launch(ioDispatcher) {
+            snapRepository.runStartupMaintenance()
+            draftRepository.sweepAbandonedDrafts()
         }
     }
 }
