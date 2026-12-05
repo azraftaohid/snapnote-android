@@ -17,15 +17,17 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.NavDisplay
+import me.azraftaohid.snapnote.feature.camera.CameraPreviewSurfaceConnector
+import me.azraftaohid.snapnote.feature.camera.CameraRoute
 import me.azraftaohid.snapnote.feature.settings.SettingsRoute
 import me.azraftaohid.snapnote.ui.AnnotationStudioScreen
-import me.azraftaohid.snapnote.ui.CameraViewfinderScreen
 import me.azraftaohid.snapnote.ui.RecentCapturesScreen
 import me.azraftaohid.snapnote.ui.SnapNoteViewModel
 import java.util.UUID
 
 @Composable
 fun SnapNoteNavHost(
+    cameraSurfaceConnector: CameraPreviewSurfaceConnector,
     backStack: NavBackStack<NavKey> = rememberNavBackStack(CameraKey),
     legacyViewModel: SnapNoteViewModel = hiltViewModel(),
 ) {
@@ -77,30 +79,14 @@ fun SnapNoteNavHost(
         entryProvider =
             entryProvider {
                 entry<CameraKey> {
-                    CameraViewfinderScreen(
-                        settings = settings,
-                        studioSampleBitmap = legacyViewModel.studioSampleBitmap,
-                        savedSnaps = savedSnaps,
-                        lensFacing = uiState.lensFacing,
-                        flashMode = uiState.flashMode,
-                        zoomRatio = uiState.zoomRatio,
-                        hasRequestedCameraPermission = uiState.hasRequestedCameraPermission,
-                        onToggleLens = { legacyViewModel.toggleCameraLens() },
-                        onCycleFlashMode = { legacyViewModel.cycleFlashMode() },
-                        onCycleAspectRatio = { legacyViewModel.cycleCameraAspectRatio() },
-                        onSelectZoom = { zoom -> legacyViewModel.setZoomRatio(zoom) },
-                        onCameraPermissionRequested = { legacyViewModel.markCameraPermissionRequested() },
-                        onFrameCaptured = { bitmap ->
-                            legacyViewModel.onFrameCaptured(bitmap)
-                            backStack.add(StudioKey(draftId = UUID.randomUUID().toString()))
-                        },
-                        onImportUri = { uri ->
-                            legacyViewModel.importPhotoFromUri(uri) {
-                                backStack.add(StudioKey(draftId = UUID.randomUUID().toString()))
+                    CameraRoute(
+                        surfaceConnector = cameraSurfaceConnector,
+                        onOpenStudio = { draftId ->
+                            legacyViewModel.openDraftInStudio(draftId) {
+                                backStack.add(StudioKey(draftId = draftId))
                             }
                         },
                         onOpenSettings = openSettings,
-                        onCyclePostCaptureMode = { legacyViewModel.cyclePostCaptureBehaviorQuickly() },
                         onOpenRecentCaptures = {
                             legacyViewModel.openRecentCaptures()
                             if (backStack.lastOrNull() != CapturesKey) {

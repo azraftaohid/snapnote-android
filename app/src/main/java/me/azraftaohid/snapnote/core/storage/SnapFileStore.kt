@@ -17,6 +17,8 @@ interface SnapFileStore {
 
     fun newDraftFileName(): String
 
+    fun createTempCaptureFile(): File
+
     fun resolveSnapFile(relativeName: String): File
 
     fun resolveDraftFile(relativeName: String): File
@@ -68,6 +70,14 @@ class DefaultSnapFileStore(
     override fun newSnapFileName(): String = "${UUID.randomUUID()}.jpg"
 
     override fun newDraftFileName(): String = "${UUID.randomUUID()}.jpg"
+
+    override fun createTempCaptureFile(): File {
+        val dir = draftsDir
+        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
+            throw java.io.IOException("Unable to create drafts directory for capture")
+        }
+        return File(dir, "${TEMP_PREFIX}capture_${UUID.randomUUID()}.jpg")
+    }
 
     override fun resolveSnapFile(relativeName: String): File = resolveValidatedFile(snapsDir, relativeName)
 

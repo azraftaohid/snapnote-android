@@ -115,7 +115,14 @@ class ArchitectureBoundaryTest {
     @Test
     fun mainSources_containNoForbiddenTokens() {
         val violations = mutableListOf<String>()
-        val forbiddenTokens = listOf("com.example", "GlobalScope", "snaps_index.json")
+        val forbiddenTokens =
+            listOf(
+                "com.example",
+                "GlobalScope",
+                "snaps_index.json",
+                "toBitmap()",
+                "decodeResource(",
+            )
         mainKotlinFiles().forEach { file ->
             file.readLines().forEachIndexed { idx, line ->
                 forbiddenTokens.forEach { token ->
@@ -126,5 +133,20 @@ class ArchitectureBoundaryTest {
             }
         }
         assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
+    fun resources_containNoStockSampleImages() {
+        val resRoot =
+            listOf(File("src/main/res"), File("app/src/main/res"))
+                .firstOrNull { it.isDirectory }
+                ?: error("Could not locate src/main/res from ${File(".").absolutePath}")
+        val sampleAssets =
+            resRoot
+                .walkTopDown()
+                .filter { it.isFile && it.name.startsWith("img_sample_capture") }
+                .map { it.path }
+                .toList()
+        assertTrue("Unexpected stock sample assets: $sampleAssets", sampleAssets.isEmpty())
     }
 }

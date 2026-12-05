@@ -191,10 +191,10 @@ Tasks
    rear flash, front lens/flash) to `FakeCameraSessionController` (existing `testTag`s unchanged).
 
 Done
-- [ ] Decoding a 4000×3000 JPEG crops to active aspect (`4:3`, `16:9`, `1:1`, `FULL`) and saves bounded draft ≤ 2048 px; all 8 EXIF orientations pass; front capture mirrors once at capture time.
-- [ ] Bind failure → Error → Retry → Bound in `CameraViewModelTest`; shutter/import mutex blocks concurrent race; reactive `zoomState` handles `null` initial value and clamps chips.
-- [ ] `ArchitectureBoundaryTest` forbids `toBitmap()` and `decodeResource(`; no stock image in `res/`.
-- [ ] All 6 migrated camera Robolectric tests + `recreate()` + 48dp target tests green.
+- [x] Decoding a 4000×3000 JPEG crops to active aspect (`4:3`, `16:9`, `1:1`, `FULL`) and saves bounded draft ≤ 2048 px; all 8 EXIF orientations pass; front capture mirrors once at capture time.
+- [x] Bind failure → Error → Retry → Bound in `CameraViewModelTest`; shutter/import mutex blocks concurrent race; reactive `zoomState` handles `null` initial value and clamps chips.
+- [x] `ArchitectureBoundaryTest` forbids `toBitmap()` and `decodeResource(`; no stock image in `res/`.
+- [x] All 6 migrated camera Robolectric tests + `recreate()` + 48dp target tests green.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….core.media.*" --tests "….feature.camera.*" --tests "….ArchitectureBoundaryTest"`
 

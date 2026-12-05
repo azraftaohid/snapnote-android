@@ -2,7 +2,6 @@ package me.azraftaohid.snapnote.ui
 
 import android.app.Application
 import android.graphics.Bitmap
-import android.net.Uri
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.lifecycle.AndroidViewModel
@@ -10,8 +9,12 @@ import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.data.DraftRepository
+import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.SavedSnapItem
@@ -20,6 +23,7 @@ import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
+import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import me.azraftaohid.snapnote.data.SnapNoteRepository
 import java.util.UUID
 import kotlinx.coroutines.Job
@@ -74,6 +78,9 @@ data class EditorUiState(
 class SnapNoteViewModel @Inject constructor(
     application: Application,
     private val repository: SnapNoteRepository,
+    private val draftRepository: DraftRepository,
+    private val snapFileStore: SnapFileStore,
+    private val boundedBitmapDecoder: BoundedBitmapDecoder,
 ) : AndroidViewModel(application) {
 
     private var openSnapJob: Job? = null
@@ -89,10 +96,6 @@ class SnapNoteViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(EditorUiState())
     val uiState: StateFlow<EditorUiState> = _uiState.asStateFlow()
-
-    val studioSampleBitmap: Bitmap by lazy {
-        repository.loadStudioSampleBitmap()
-    }
 
     fun getCachedThumbnail(filePath: String): Bitmap? {
         return repository.getCachedThumbnail(filePath)
@@ -164,18 +167,18 @@ class SnapNoteViewModel @Inject constructor(
         }
     }
 
-    fun captureStudioSampleFrame() {
-        onFrameCaptured(studioSampleBitmap.copy(Bitmap.Config.ARGB_8888, false))
-    }
-
-    fun importPhotoFromUri(uri: Uri, onReady: () -> Unit = {}) {
+    fun openDraftInStudio(draftId: String, onReady: () -> Unit = {}) {
         viewModelScope.launch {
-            val decoded = repository.decodeUriWithExifAndSampling(uri)
-            if (decoded != null) {
-                onFrameCaptured(decoded)
-            } else {
-                captureStudioSampleFrame()
-            }
+            val draft = (draftRepository.getDraft(draftId) as? AppResult.Success)?.value ?: return@launch
+            val draftFile = snapFileStore.resolveDraftFile(draft.baseFile)
+            val decoded =
+                (
+                    boundedBitmapDecoder.decodeFile(
+                        file = draftFile,
+                        aspectRatio = CameraAspectRatio.FULL,
+                    ) as? AppResult.Success
+                )?.value ?: return@launch
+            onFrameCaptured(decoded.bitmap)
             onReady()
         }
     }

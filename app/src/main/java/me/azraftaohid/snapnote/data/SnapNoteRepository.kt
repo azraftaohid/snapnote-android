@@ -8,13 +8,10 @@ import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Typeface
-import android.media.ExifInterface
-import android.net.Uri
 import android.os.Environment
 import android.provider.MediaStore
 import android.text.Layout
@@ -25,7 +22,6 @@ import androidx.core.content.FileProvider
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
-import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.ApplicationScope
 import me.azraftaohid.snapnote.core.common.IoDispatcher
@@ -158,93 +154,6 @@ class SnapNoteRepository @Inject constructor(
 
     suspend fun resetSettingsToDefaults() {
         settingsRepository.resetToDefaults()
-    }
-
-    fun loadStudioSampleBitmap(): Bitmap {
-        val opts = BitmapFactory.Options().apply {
-            inPreferredConfig = Bitmap.Config.ARGB_8888
-        }
-        val decoded = BitmapFactory.decodeResource(
-            appContext.resources,
-            R.drawable.img_sample_capture_1794580775339,
-            opts
-        )
-        if (decoded != null) {
-            return decoded
-        }
-        val fallback = Bitmap.createBitmap(1080, 1440, Bitmap.Config.ARGB_8888)
-        val canvas = Canvas(fallback)
-        canvas.drawColor(Color.parseColor("#1B202B"))
-        return fallback
-    }
-
-    /**
-     * Decodes a gallery image URI safely on Dispatchers.IO using two-pass inSampleSize bounds
-     * and applies EXIF orientation rotation/flip matrices.
-     */
-    suspend fun decodeUriWithExifAndSampling(
-        uri: Uri,
-        maxDimension: Int = 2048
-    ): Bitmap? = withContext(Dispatchers.IO) {
-        runCatching {
-            val resolver = appContext.contentResolver
-
-            // Pass 1: Read image bounds only
-            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, boundsOpts)
-            }
-            val rawW = boundsOpts.outWidth
-            val rawH = boundsOpts.outHeight
-            if (rawW <= 0 || rawH <= 0) return@runCatching null
-
-            var sampleSize = 1
-            while ((rawW / sampleSize) > maxDimension || (rawH / sampleSize) > maxDimension) {
-                sampleSize *= 2
-            }
-
-            // Pass 2: Decode with calculated inSampleSize
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sampleSize
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            val decoded = resolver.openInputStream(uri)?.use { stream ->
-                BitmapFactory.decodeStream(stream, null, decodeOpts)
-            } ?: return@runCatching null
-
-            // Pass 3: Read EXIF orientation and transform if needed
-            val orientation = resolver.openInputStream(uri)?.use { stream ->
-                ExifInterface(stream).getAttributeInt(
-                    ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL
-                )
-            } ?: ExifInterface.ORIENTATION_NORMAL
-
-            applyExifOrientation(decoded, orientation)
-        }.getOrNull()
-    }
-
-    private fun applyExifOrientation(bitmap: Bitmap, orientation: Int): Bitmap {
-        val matrix = Matrix()
-        when (orientation) {
-            ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
-            ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
-            ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
-            ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.preScale(-1f, 1f)
-            ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.preScale(1f, -1f)
-            ExifInterface.ORIENTATION_TRANSPOSE -> {
-                matrix.postRotate(90f)
-                matrix.preScale(-1f, 1f)
-            }
-            ExifInterface.ORIENTATION_TRANSVERSE -> {
-                matrix.postRotate(270f)
-                matrix.preScale(-1f, 1f)
-            }
-            else -> return bitmap
-        }
-        return runCatching {
-            Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, matrix, true)
-        }.getOrDefault(bitmap)
     }
 
     /**

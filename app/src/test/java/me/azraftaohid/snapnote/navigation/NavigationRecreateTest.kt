@@ -1,12 +1,16 @@
 package me.azraftaohid.snapnote.navigation
 
+import android.Manifest
+import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
+import android.os.Looper
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
@@ -18,29 +22,47 @@ import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.SketchStroke
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.data.SnapNoteRepository
+import me.azraftaohid.snapnote.feature.camera.CameraBindState
+import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = HiltTestApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class NavigationRecreateTest {
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val grantCameraPermissionRule =
+        object : ExternalResource() {
+            override fun before() {
+                val app = ApplicationProvider.getApplicationContext<Application>()
+                Shadows.shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+            }
+        }
+
+    @get:Rule(order = 2)
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var snapNoteRepository: SnapNoteRepository
+
+    @Inject
+    lateinit var fakeCameraController: FakeCameraSessionController
 
     @Before
     fun setUp() {
@@ -54,6 +76,7 @@ class NavigationRecreateTest {
     @After
     fun tearDown() =
         runBlocking {
+            fakeCameraController.reset()
             snapNoteRepository.clearAllSavedSnaps()
             snapNoteRepository.resetSettingsToDefaults()
         }
@@ -134,9 +157,19 @@ class NavigationRecreateTest {
         composeTestRule.waitForIdle()
 
         // Capture frame -> opens Studio with active text editing
-        composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.onNodeWithTag("on_image_text_input").assertIsDisplayed()
 
         // First Back dismisses active text edit while staying in Studio

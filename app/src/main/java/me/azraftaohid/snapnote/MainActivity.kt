@@ -10,12 +10,17 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
 import dagger.hilt.android.AndroidEntryPoint
+import me.azraftaohid.snapnote.feature.camera.CameraSessionController
 import me.azraftaohid.snapnote.navigation.SnapNoteNavHost
 import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
 import me.azraftaohid.snapnote.ui.theme.ObsidianBackground
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    @Inject
+    lateinit var cameraSessionController: CameraSessionController
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -28,7 +33,7 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = ObsidianBackground,
                 ) {
-                    SnapNoteNavHost()
+                    SnapNoteNavHost(cameraSurfaceConnector = cameraSessionController)
                 }
             }
         }

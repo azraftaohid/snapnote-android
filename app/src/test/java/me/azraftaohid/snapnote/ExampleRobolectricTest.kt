@@ -1,7 +1,10 @@
 package me.azraftaohid.snapnote
 
+import android.Manifest
+import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
+import android.os.Looper
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
@@ -28,6 +31,8 @@ import me.azraftaohid.snapnote.core.model.SavedSnapItem
 import me.azraftaohid.snapnote.core.model.SketchStroke
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.data.SnapNoteRepository
+import me.azraftaohid.snapnote.feature.camera.CameraBindState
+import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -37,25 +42,59 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.ExternalResource
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = HiltTestApplication::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ExampleRobolectricTest {
 
     @get:Rule(order = 0)
     val hiltRule = HiltAndroidRule(this)
 
     @get:Rule(order = 1)
+    val grantCameraPermissionRule = object : ExternalResource() {
+        override fun before() {
+            val app = ApplicationProvider.getApplicationContext<Application>()
+            Shadows.shadowOf(app).grantPermissions(Manifest.permission.CAMERA)
+        }
+    }
+
+    @get:Rule(order = 2)
     val composeTestRule = createAndroidComposeRule<MainActivity>()
 
     @Inject
     lateinit var snapNoteRepository: SnapNoteRepository
 
+    @Inject
+    lateinit var fakeCameraController: FakeCameraSessionController
+
     private fun repo(): SnapNoteRepository = snapNoteRepository
+
+    private fun waitForCameraBound() {
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    private fun waitForStudioCanvas() {
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.waitForIdle()
+    }
 
     @Before
     fun setUp() {
@@ -69,6 +108,7 @@ class ExampleRobolectricTest {
 
     @After
     fun tearDown() = runBlocking {
+        fakeCameraController.reset()
         repo().clearAllSavedSnaps()
         repo().updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
         repo().updateCameraAspectRatio(CameraAspectRatio.RATIO_4_3)
@@ -106,12 +146,13 @@ class ExampleRobolectricTest {
         assertEquals("SnapNote Camera", appName)
 
         // 1. Shutter button and 1x/2x Zoom Pill are displayed on Camera Viewfinder
+        waitForCameraBound()
         composeTestRule.onNodeWithTag("capture_shutter_button").assertIsDisplayed()
         composeTestRule.onNodeWithTag("zoom_toggle_pill").assertIsDisplayed()
 
         // 2. Tap Shutter -> Immediately transitions to Captured Frame & opens On-Image Text Input
         composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForStudioCanvas()
 
         composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
         composeTestRule.onNodeWithTag("on_image_text_input").assertIsDisplayed()
@@ -269,6 +310,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun cameraViewfinder_zoomStatePersistsAcrossRecentCapturesRoundTrip() {
+        waitForCameraBound()
         composeTestRule.onNodeWithTag("zoom_option_2_0x").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("zoom_option_2_0x").assertIsSelected()
@@ -276,7 +318,7 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("recent_captures_back_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForCameraBound()
 
         composeTestRule.onNodeWithTag("zoom_option_2_0x").assertIsSelected()
     }
@@ -325,9 +367,9 @@ class ExampleRobolectricTest {
 
         // 3. Return to Camera, capture & save a brand-new snap
         composeTestRule.onNodeWithTag("recent_captures_back_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForCameraBound()
         composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
-        composeTestRule.waitForIdle()
+        waitForStudioCanvas()
         composeTestRule.onNodeWithTag("on_image_text_input").performTextInput("Brand New Top Capture")
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("save_snap_button").performClick()
@@ -349,6 +391,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun cameraViewfinder_flashToggleCyclesOffOnAutoOff_andUpdatesAccessibilityState() {
+        waitForCameraBound()
         val flashButton = composeTestRule.onNodeWithTag("toggle_flash_button")
 
         // Initial state: Off and enabled on rear lens
@@ -376,6 +419,7 @@ class ExampleRobolectricTest {
 
     @Test
     fun cameraViewfinder_frontCameraDisablesFlash_andPreservesRearPreferenceOnFlipBack() {
+        waitForCameraBound()
         val flashButton = composeTestRule.onNodeWithTag("toggle_flash_button")
         val flipButton = composeTestRule.onNodeWithTag("switch_camera_lens_button")
 
@@ -428,9 +472,9 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithText("RATIO: 1:1").assertIsDisplayed()
 
         // Capture while 1:1 is active and save -> saved snap dimensions MUST be square (1:1)
+        waitForCameraBound()
         composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
-        composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+        waitForStudioCanvas()
         composeTestRule.onNodeWithTag("save_snap_button").performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             runCatching {

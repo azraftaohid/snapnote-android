@@ -95,7 +95,6 @@ ktlint {
     // Legacy file-path exclusions only (shrink each phase; remove completely in P7).
     exclude("me/azraftaohid/snapnote/data/SnapNoteRepository.kt")
     exclude("me/azraftaohid/snapnote/ui/AnnotationStudioScreen.kt")
-    exclude("me/azraftaohid/snapnote/ui/CameraViewfinderScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/RecentCapturesScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/SnapNoteViewModel.kt")
     exclude("me/azraftaohid/snapnote/ui/StudioHeaderComponents.kt")
@@ -123,6 +122,7 @@ dependencies {
   implementation(libs.androidx.compose.ui.tooling.preview)
   implementation(libs.androidx.core.ktx)
   implementation(libs.androidx.datastore.preferences)
+  implementation(libs.androidx.exifinterface)
   implementation(libs.androidx.hilt.lifecycle.viewmodel.compose)
   implementation(libs.androidx.lifecycle.runtime.compose)
   implementation(libs.androidx.lifecycle.runtime.ktx)

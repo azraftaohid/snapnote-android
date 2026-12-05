@@ -113,4 +113,25 @@
     <string name="color_name_crimson">Crimson</string>
     <string name="color_name_violet">Violet</string>
     <string name="color_name_black">Black</string>
+    <string name="camera_action_import">Import</string>
+    <string name="camera_action_flip">Flip</string>
+    <string name="camera_action_snaps">Snaps</string>
+    <string name="shutter_label_instant_text">SNAP+TEXT</string>
+    <string name="shutter_label_freehand_sketch">SNAP+DRAW</string>
+    <string name="shutter_label_ask_every_time">CAPTURE</string>
+    <string name="camera_hint_instant_text">Capture → Opens Keyboard &amp; Text Input Immediately on Frame</string>
+    <string name="camera_hint_freehand_sketch">Capture → Opens Freehand Sketch Brush Immediately on Frame</string>
+    <string name="camera_hint_ask_every_time">Capture → Opens Floating Tool Selector on Frame</string>
+    <string name="camera_permission_denied_permanently">Camera access is disabled in system settings. Open App Settings to allow camera capture, or import a photo from your gallery.</string>
+    <string name="open_app_settings">Open Settings</string>
+    <string name="camera_bind_error_title">Camera Unavailable</string>
+    <string name="camera_bind_error_message">Couldn\'t start the camera right now. Try again or import a photo from your gallery.</string>
+    <string name="camera_retry_action">Retry</string>
+    <string name="capturing_photo_state">Capturing photo</string>
+    <string name="importing_photo_state">Importing photo</string>
+    <string name="camera_capture_failed_snackbar">Couldn\'t capture photo. Please try again.</string>
+    <string name="camera_import_failed_snackbar">Couldn\'t import that photo. Please choose another image.</string>
+    <string name="camera_open_settings_failed_snackbar">Couldn\'t open system app settings.</string>
+    <string name="camera_zoom_label_format">%1$.1fx</string>
+    <string name="camera_zoom_cd_format">Zoom %1$.1fx</string>
 </resources>
