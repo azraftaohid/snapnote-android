@@ -33,6 +33,8 @@ interface SnapFileStore {
         writer: (OutputStream) -> Unit,
     ): File
 
+    fun writeSharedFile(writer: (OutputStream) -> Unit): File
+
     fun copyDraftToSnap(
         draftRelativeName: String,
         snapRelativeName: String,
@@ -55,17 +57,21 @@ interface SnapFileStore {
 @Singleton
 class DefaultSnapFileStore(
     private val baseDir: File,
+    private val cacheBaseDir: File = File(baseDir, "cache"),
 ) : SnapFileStore {
     @Inject
     constructor(
         @ApplicationContext context: Context,
-    ) : this(context.filesDir)
+    ) : this(baseDir = context.filesDir, cacheBaseDir = context.cacheDir)
 
     private val snapsDir: File
         get() = File(baseDir, SNAPS_DIR_NAME)
 
     private val draftsDir: File
         get() = File(baseDir, DRAFTS_DIR_NAME)
+
+    private val sharedDir: File
+        get() = File(cacheBaseDir, SHARED_DIR_NAME)
 
     override fun newSnapFileName(): String = "${UUID.randomUUID()}.jpg"
 
@@ -92,6 +98,8 @@ class DefaultSnapFileStore(
         relativeName: String,
         writer: (OutputStream) -> Unit,
     ): File = writeAtomic(draftsDir, relativeName, writer)
+
+    override fun writeSharedFile(writer: (OutputStream) -> Unit): File = writeAtomic(sharedDir, "${UUID.randomUUID()}.jpg", writer)
 
     override fun copyDraftToSnap(
         draftRelativeName: String,
@@ -219,6 +227,7 @@ class DefaultSnapFileStore(
     private companion object {
         const val SNAPS_DIR_NAME = "snaps"
         const val DRAFTS_DIR_NAME = "drafts"
+        const val SHARED_DIR_NAME = "shared"
         const val TEMP_PREFIX = ".tmp_"
     }
 }

@@ -8,8 +8,12 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import dagger.hilt.android.AndroidEntryPoint
+import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
+import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
+import me.azraftaohid.snapnote.core.rendering.FontProvider
 import me.azraftaohid.snapnote.feature.camera.CameraSessionController
 import me.azraftaohid.snapnote.navigation.SnapNoteNavHost
 import me.azraftaohid.snapnote.ui.theme.MyApplicationTheme
@@ -21,6 +25,12 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var cameraSessionController: CameraSessionController
 
+    @Inject
+    lateinit var annotationRenderer: AnnotationRenderer
+
+    @Inject
+    lateinit var fontProvider: FontProvider
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge(
@@ -28,12 +38,18 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         setContent {
-            MyApplicationTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = ObsidianBackground,
-                ) {
-                    SnapNoteNavHost(cameraSurfaceConnector = cameraSessionController)
+            CompositionLocalProvider(LocalFontProvider provides fontProvider) {
+                MyApplicationTheme {
+                    Surface(
+                        modifier = Modifier.fillMaxSize(),
+                        color = ObsidianBackground,
+                    ) {
+                        SnapNoteNavHost(
+                            cameraSurfaceConnector = cameraSessionController,
+                            annotationRenderer = annotationRenderer,
+                            fontProvider = fontProvider,
+                        )
+                    }
                 }
             }
         }

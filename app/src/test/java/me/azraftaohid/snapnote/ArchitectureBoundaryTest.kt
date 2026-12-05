@@ -122,6 +122,7 @@ class ArchitectureBoundaryTest {
                 "snaps_index.json",
                 "toBitmap()",
                 "decodeResource(",
+                "isFakeBoldText",
             )
         mainKotlinFiles().forEach { file ->
             file.readLines().forEachIndexed { idx, line ->

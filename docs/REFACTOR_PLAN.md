@@ -229,11 +229,11 @@ Tasks
    renderer, studio state in `SnapNoteViewModel`, legacy `AnnotationStudioScreen.kt`); remove from ktlint exclusions.
 
 Done
-- [ ] Save-then-Retake test: save #1 never mutates capture #2; `Retake` pops back to `CameraKey` (stack size never grows).
-- [ ] New ViewModel with same `SavedStateHandle` restores image + annotations; `ON_STOP` flushes pending debounced draft; `recreate()` keeps edits.
-- [ ] Studio-local `BackHandler`: closes active text editing first, shows Discard dialog when dirty, blocked while `isSaving`, pops cleanly when clean.
-- [ ] Renderer test: identical normalized pixels at 400×500 and 800×1000; banner contrast for all 8 palette colors; consistent glow; `TimestampFormatterTest` (`en_US` 12h vs `de_DE` 24h over `createdAtMillis`).
-- [ ] Gesture, undo, style-target, and `w320dp-h640dp` 48dp top-bar tests green; `isFakeBoldText` banned.
+- [x] Save-then-Retake test: save #1 never mutates capture #2; `Retake` pops back to `CameraKey` (stack size never grows).
+- [x] New ViewModel with same `SavedStateHandle` restores image + annotations; `ON_STOP` flushes pending debounced draft; `recreate()` keeps edits.
+- [x] Studio-local `BackHandler`: closes active text editing first, shows Discard dialog when dirty, blocked while `isSaving`, pops cleanly when clean.
+- [x] Renderer test: identical normalized pixels at 400×500 and 800×1000; banner contrast for all 8 palette colors; consistent glow; `TimestampFormatterTest` (`en_US` 12h vs `de_DE` 24h over `createdAtMillis`).
+- [x] Gesture, undo, style-target, and `w320dp-h640dp` 48dp top-bar tests green; `isFakeBoldText` banned.
 
 Verify: `G` · `./gradlew testDebugUnitTest --tests "….core.rendering.*" --tests "….feature.studio.*" --tests "….ArchitectureBoundaryTest"`
 

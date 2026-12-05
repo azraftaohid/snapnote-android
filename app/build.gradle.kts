@@ -94,13 +94,9 @@ ktlint {
   filter {
     // Legacy file-path exclusions only (shrink each phase; remove completely in P7).
     exclude("me/azraftaohid/snapnote/data/SnapNoteRepository.kt")
-    exclude("me/azraftaohid/snapnote/ui/AnnotationStudioScreen.kt")
     exclude("me/azraftaohid/snapnote/ui/RecentCapturesScreen.kt")
-    exclude("me/azraftaohid/snapnote/ui/SnapNoteViewModel.kt")
     exclude("me/azraftaohid/snapnote/ui/StudioHeaderComponents.kt")
     exclude("me/azraftaohid/snapnote/ui/theme/Color.kt")
-    exclude("me/azraftaohid/snapnote/ui/theme/Theme.kt")
-    exclude("me/azraftaohid/snapnote/ui/theme/Type.kt")
     exclude("me/azraftaohid/snapnote/ExampleRobolectricTest.kt")
     exclude("me/azraftaohid/snapnote/ExampleUnitTest.kt")
     exclude("me/azraftaohid/snapnote/ExampleInstrumentedTest.kt")

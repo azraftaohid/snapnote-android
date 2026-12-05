@@ -118,11 +118,13 @@ class NavigationRecreateTest {
         composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             runCatching {
-                composeTestRule.onNodeWithTag("editor_settings_button").assertIsDisplayed()
+                composeTestRule.onNodeWithTag("studio_overflow_button").assertIsDisplayed()
                 true
             }.getOrDefault(false)
         }
-        composeTestRule.onNodeWithTag("editor_settings_button").performClick()
+        composeTestRule.onNodeWithTag("studio_overflow_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("editor_settings_button").assertIsDisplayed().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("settings_list").assertIsDisplayed()
 
@@ -134,7 +136,7 @@ class NavigationRecreateTest {
         // Pop Settings -> Studio
         composeTestRule.onNodeWithTag("settings_back_button").performClick()
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("editor_settings_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("studio_overflow_button").assertIsDisplayed()
 
         // Pop Studio -> Captures
         composeTestRule.runOnUiThread {
@@ -150,7 +152,7 @@ class NavigationRecreateTest {
     }
 
     @Test
-    fun legacyStudio_backDismissesActiveTextEditBeforePoppingToCamera() {
+    fun studio_backDismissesActiveTextEditBeforePoppingToCamera() {
         runBlocking {
             snapNoteRepository.updatePostCaptureBehavior(PostCaptureBehavior.INSTANT_TEXT)
         }
