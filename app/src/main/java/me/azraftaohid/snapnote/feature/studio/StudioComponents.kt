@@ -41,7 +41,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -56,9 +60,11 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -98,6 +104,33 @@ internal fun DirectOnImageTextField(
     val placeholderFontSp = with(density) { (textSizePx * 0.85f).coerceAtLeast(1f).toSp() }
     val padHDp = (AnnotationRenderSpec.TEXT_PAD_H_DP * scaleRatio).dp
     val padVDp = (AnnotationRenderSpec.TEXT_PAD_V_DP * scaleRatio).dp
+    var textFieldValueState by
+        remember(item.id) {
+            mutableStateOf(
+                TextFieldValue(
+                    text = item.text,
+                    selection = TextRange(item.text.length),
+                ),
+            )
+        }
+    val textFieldValue =
+        if (textFieldValueState.text == item.text) {
+            textFieldValueState
+        } else {
+            TextFieldValue(
+                text = item.text,
+                selection = TextRange(item.text.length),
+            )
+        }
+    LaunchedEffect(item.id, item.text) {
+        if (textFieldValueState.text != item.text) {
+            textFieldValueState =
+                TextFieldValue(
+                    text = item.text,
+                    selection = TextRange(item.text.length),
+                )
+        }
+    }
 
     Box(
         modifier =
@@ -112,8 +145,14 @@ internal fun DirectOnImageTextField(
                 ).padding(horizontal = padHDp, vertical = padVDp),
     ) {
         BasicTextField(
-            value = item.text,
-            onValueChange = onValueChange,
+            value = textFieldValue,
+            onValueChange = { newValue ->
+                val textChanged = newValue.text != textFieldValue.text
+                textFieldValueState = newValue
+                if (textChanged) {
+                    onValueChange(newValue.text)
+                }
+            },
             textStyle =
                 TextStyle(
                     fontFamily = fontFamily,
