@@ -1,7 +1,6 @@
 package me.azraftaohid.snapnote.feature.camera
 
 import android.content.Context
-import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.FocusMeteringAction
@@ -51,7 +50,6 @@ class CameraXSessionController
 
         private val rotationWatcher =
             DisplayRotationWatcher { rotation ->
-                activeImageCapture?.targetRotation = rotation
                 activePreview?.targetRotation = rotation
             }
 
@@ -243,6 +241,7 @@ class CameraXSessionController
             outputFile: File,
             lensFacing: CameraLensFacing,
             flashMode: CameraFlashMode,
+            targetRotation: Int,
         ): AppResult<File> {
             val imageCapture =
                 activeImageCapture
@@ -254,11 +253,7 @@ class CameraXSessionController
                 return AppResult.Error(IllegalStateException("Camera session is closing"))
             }
 
-            val rotation =
-                appContext?.let { ctx ->
-                    attachedPreviewView?.let { rotationWatcher.resolveDisplayRotation(ctx, it) }
-                } ?: attachedPreviewView?.display?.rotation ?: Surface.ROTATION_0
-            imageCapture.targetRotation = rotation
+            imageCapture.targetRotation = targetRotation
             imageCapture.flashMode =
                 if (activeHasFlashUnit) {
                     flashMode.toCameraX()

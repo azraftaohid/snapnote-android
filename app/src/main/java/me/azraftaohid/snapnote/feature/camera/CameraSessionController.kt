@@ -99,5 +99,6 @@ interface CameraSessionController : CameraPreviewSurfaceConnector {
         outputFile: File,
         lensFacing: CameraLensFacing,
         flashMode: CameraFlashMode,
+        targetRotation: Int,
     ): AppResult<File>
 }

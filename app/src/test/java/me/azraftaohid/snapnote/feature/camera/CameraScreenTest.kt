@@ -3,7 +3,9 @@ package me.azraftaohid.snapnote.feature.camera
 import android.Manifest
 import android.app.Application
 import android.os.Looper
+import android.view.Surface
 import androidx.activity.compose.setContent
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
@@ -31,6 +33,7 @@ import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -244,7 +247,7 @@ class CameraScreenTest {
                         onCycleAspectRatio = {},
                         onSelectZoom = {},
                         onTapToFocus = { _, _ -> },
-                        onCapturePhoto = {},
+                        onCapturePhoto = { _, _ -> },
                         onImportPhoto = {},
                         onOpenSettings = {},
                         onCyclePostCaptureMode = {},
@@ -280,6 +283,118 @@ class CameraScreenTest {
 
         assertEquals(1, fakeCameraController.bindRequests.size)
         assertEquals(CameraSensorBucket.WIDE_16_9, fakeCameraController.bindRequests.single().sensorBucket)
+    }
+
+    @Test
+    fun quarterTurnCaptureOrientation_rotatesHudContentInPlaceWithoutShiftingBounds_andForwardsOrientationOnShutter() {
+        val controlTags =
+            listOf(
+                "capture_shutter_button",
+                "zoom_toggle_pill",
+                "zoom_option_1_0x",
+                "zoom_option_2_0x",
+                "toggle_flash_button",
+                "toggle_aspect_ratio_button",
+                "open_settings_button",
+                "import_photo_button",
+                "switch_camera_lens_button",
+                "open_recent_snaps_button",
+            )
+        val rotatedContentTags =
+            listOf(
+                "capture_shutter_button",
+                "zoom_option_1_0x",
+                "zoom_option_2_0x",
+                "toggle_flash_button",
+                "toggle_aspect_ratio_button",
+                "open_settings_button",
+                "import_photo_button",
+                "switch_camera_lens_button",
+                "open_recent_snaps_button",
+            )
+        val unrotatedPillTags =
+            listOf(
+                "post_capture_mode_pill",
+                "camera_workflow_hint_pill",
+            )
+
+        val boundUiState =
+            CameraUiState(
+                settings = SnapNoteSettings(showWorkflowHints = true),
+                permissionStatus = CameraPermissionStatus.GRANTED,
+                bindState = CameraBindState.Bound,
+                canSwitchLens = true,
+                hasFlashUnit = true,
+                supportedZoomOptions = listOf(1f, 2f),
+                selectedZoomRatio = 1f,
+            )
+
+        fun renderAndMeasure(
+            orientation: CaptureOrientation,
+            onCapture: (Float, CaptureOrientation) -> Unit = { _, _ -> },
+        ): Map<String, Rect> {
+            composeTestRule.activityRule.scenario.onActivity { activity ->
+                activity.setContent {
+                    SnapNoteTheme {
+                        CameraScreen(
+                            uiState = boundUiState,
+                            captureOrientation = orientation,
+                            onPreviewViewAvailable = {},
+                            onRequestPermission = {},
+                            onOpenAppSettings = {},
+                            onRetryBind = {},
+                            onToggleLens = {},
+                            onCycleFlashMode = {},
+                            onCycleAspectRatio = {},
+                            onSelectZoom = {},
+                            onTapToFocus = { _, _ -> },
+                            onCapturePhoto = onCapture,
+                            onImportPhoto = {},
+                            onOpenSettings = {},
+                            onCyclePostCaptureMode = {},
+                            onOpenRecentCaptures = {},
+                            onSnackbarHandled = {},
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+            return controlTags.associateWith { tag ->
+                composeTestRule
+                    .onNodeWithTag(tag)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            }
+        }
+
+        val boundsAt0 = renderAndMeasure(CaptureOrientation(Surface.ROTATION_0, Surface.ROTATION_0))
+
+        var capturedOrientation: CaptureOrientation? = null
+        val orientation90 = CaptureOrientation(Surface.ROTATION_90, Surface.ROTATION_0)
+        val boundsAt90 =
+            renderAndMeasure(orientation90) { _, orientation ->
+                capturedOrientation = orientation
+            }
+
+        for (tag in controlTags) {
+            assertEquals("Bounds changed for $tag under 90° HUD rotation", boundsAt0.getValue(tag), boundsAt90.getValue(tag))
+        }
+
+        for (tag in rotatedContentTags) {
+            composeTestRule
+                .onNodeWithTag(tag)
+                .assert(SemanticsMatcher.expectValue(HudContentRotationKey, 90f))
+        }
+        for (tag in unrotatedPillTags) {
+            composeTestRule
+                .onNodeWithTag(tag)
+                .assert(SemanticsMatcher.keyNotDefined(HudContentRotationKey))
+        }
+
+        composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(orientation90, capturedOrientation)
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

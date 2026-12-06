@@ -195,7 +195,7 @@ class CameraScreenLandscapeTest {
                         onCycleAspectRatio = {},
                         onSelectZoom = {},
                         onTapToFocus = { _, _ -> },
-                        onCapturePhoto = {},
+                        onCapturePhoto = { _, _ -> },
                         onImportPhoto = {},
                         onOpenSettings = {},
                         onCyclePostCaptureMode = {},

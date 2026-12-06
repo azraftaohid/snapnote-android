@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ fun CameraRoute(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val captureOrientation by rememberCaptureOrientation()
     val currentOnOpenStudio by rememberUpdatedState(onOpenStudio)
 
     val checkCameraPermission: () -> Pair<Boolean, Boolean> = {
@@ -154,6 +156,7 @@ fun CameraRoute(
 
     CameraScreen(
         uiState = uiState,
+        captureOrientation = captureOrientation,
         onPreviewViewAvailable = { view -> previewView = view },
         onRequestPermission = {
             runCatching { permissionLauncher.launch(Manifest.permission.CAMERA) }
@@ -202,12 +205,13 @@ fun CameraScreen(
     onCycleAspectRatio: () -> Unit,
     onSelectZoom: (Float) -> Unit,
     onTapToFocus: (x: Float, y: Float) -> Unit,
-    onCapturePhoto: (viewportAspectRatio: Float) -> Unit,
+    onCapturePhoto: (viewportAspectRatio: Float, orientation: CaptureOrientation) -> Unit,
     onImportPhoto: () -> Unit,
     onOpenSettings: () -> Unit,
     onCyclePostCaptureMode: () -> Unit,
     onOpenRecentCaptures: () -> Unit,
     onSnackbarHandled: () -> Unit,
+    captureOrientation: CaptureOrientation = CaptureOrientation(),
 ) {
     val localView = LocalView.current
     val coroutineScope = rememberCoroutineScope()
@@ -272,6 +276,17 @@ fun CameraScreen(
         }
     }
 
+    var hudRotationTarget by remember { mutableFloatStateOf(captureOrientation.hudRotationDegrees) }
+    val desiredHudRotation = captureOrientation.hudRotationDegrees
+    LaunchedEffect(desiredHudRotation) {
+        hudRotationTarget = nextShortestRotationTarget(hudRotationTarget, desiredHudRotation)
+    }
+    val hudContentRotation by animateFloatAsState(
+        targetValue = hudRotationTarget,
+        animationSpec = tween(durationMillis = 250),
+        label = "hud_content_rotation",
+    )
+
     val triggerShutter: (Float) -> Unit = { viewportAspectRatio ->
         if (settings.hapticFeedback) {
             localView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
@@ -281,7 +296,7 @@ fun CameraScreen(
             delay(65)
             showShutterFlash = false
         }
-        onCapturePhoto(viewportAspectRatio)
+        onCapturePhoto(viewportAspectRatio, captureOrientation)
     }
 
     val handleTapFocus: (Offset) -> Unit = { tapOffset ->
@@ -334,6 +349,7 @@ fun CameraScreen(
                 focusTapOffset = focusTapOffset,
                 focusRingScale = focusRingScale,
                 showShutterFlash = showShutterFlash,
+                hudContentRotation = hudContentRotation,
                 snackbarHostState = snackbarHostState,
                 onPreviewViewAvailable = onPreviewViewAvailable,
                 onTapFocus = handleTapFocus,
@@ -364,6 +380,7 @@ fun CameraScreen(
                 focusTapOffset = focusTapOffset,
                 focusRingScale = focusRingScale,
                 showShutterFlash = showShutterFlash,
+                hudContentRotation = hudContentRotation,
                 snackbarHostState = snackbarHostState,
                 onPreviewViewAvailable = onPreviewViewAvailable,
                 onTapFocus = handleTapFocus,

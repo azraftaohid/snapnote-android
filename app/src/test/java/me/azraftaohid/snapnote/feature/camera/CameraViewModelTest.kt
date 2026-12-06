@@ -1,5 +1,6 @@
 package me.azraftaohid.snapnote.feature.camera
 
+import android.view.Surface
 import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -140,13 +141,13 @@ class CameraViewModelTest {
             val gate = CompletableDeferred<Unit>()
             cameraController.captureGate = gate
 
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             runCurrent()
             assertTrue(viewModel.uiState.value.isCapturing)
             assertEquals(1, cameraController.captureInvocations.size)
 
             // Concurrent shutter tap and concurrent gallery import must both be blocked by mutex
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             viewModel.onImportPhotoUri("content://media/external/images/42")
             runCurrent()
             assertEquals(1, cameraController.captureInvocations.size)
@@ -186,7 +187,7 @@ class CameraViewModelTest {
             assertTrue(viewModel.uiState.value.isImporting)
 
             // Concurrent shutter capture must be blocked while import holds the mutex
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             runCurrent()
             assertEquals(0, cameraController.captureInvocations.size)
 
@@ -256,7 +257,7 @@ class CameraViewModelTest {
             advanceUntilIdle()
 
             cameraController.shouldFailNextCapture = true
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             advanceUntilIdle()
 
             assertNull(viewModel.uiState.value.pendingOpenStudioDraftId)
@@ -295,7 +296,7 @@ class CameraViewModelTest {
             assertEquals(CameraLensFacing.FRONT, viewModel.uiState.value.lensFacing)
             assertFalse(viewModel.uiState.value.isFlashAvailable)
 
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             advanceUntilIdle()
 
             val capture = cameraController.captureInvocations.single()
@@ -375,17 +376,80 @@ class CameraViewModelTest {
             advanceUntilIdle()
             assertEquals(1, cameraController.bindRequests.size)
 
-            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = CaptureOrientation())
             advanceUntilIdle()
 
             val capture = cameraController.captureInvocations.single()
             assertEquals(CameraLensFacing.FRONT, capture.lensFacing)
             assertTrue(capture.mirroredHorizontally)
         }
+
+    @Test
+    fun captureWithQuarterTurnOrientation_passesDeviceRotationAndInvertsViewportAspectRatio() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            viewModel.onPermissionStateEvaluated(granted = true, shouldShowRationale = false)
+            viewModel.onBindCamera()
+            advanceUntilIdle()
+
+            val orientation90 =
+                CaptureOrientation(
+                    deviceRotation = Surface.ROTATION_90,
+                    displayRotation = Surface.ROTATION_0,
+                )
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.5f, orientation = orientation90)
+            advanceUntilIdle()
+
+            assertEquals(Surface.ROTATION_90, cameraController.captureInvocations.last().targetRotation)
+            assertEquals(2.0f, decoder.fileDecodeViewportRatios.last() ?: 0f, 0.001f)
+
+            val orientation270 =
+                CaptureOrientation(
+                    deviceRotation = Surface.ROTATION_270,
+                    displayRotation = Surface.ROTATION_0,
+                )
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = orientation270)
+            advanceUntilIdle()
+
+            assertEquals(Surface.ROTATION_270, cameraController.captureInvocations.last().targetRotation)
+            assertEquals(1f / 0.75f, decoder.fileDecodeViewportRatios.last() ?: 0f, 0.001f)
+        }
+
+    @Test
+    fun captureWith180And0Orientation_passesDeviceRotationWithoutInvertingViewportAspectRatio() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            viewModel.onPermissionStateEvaluated(granted = true, shouldShowRationale = false)
+            viewModel.onBindCamera()
+            advanceUntilIdle()
+
+            val orientation180 =
+                CaptureOrientation(
+                    deviceRotation = Surface.ROTATION_180,
+                    displayRotation = Surface.ROTATION_0,
+                )
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = orientation180)
+            advanceUntilIdle()
+
+            assertEquals(Surface.ROTATION_180, cameraController.captureInvocations.last().targetRotation)
+            assertEquals(0.75f, decoder.fileDecodeViewportRatios.last() ?: 0f, 0.001f)
+
+            val orientation0 =
+                CaptureOrientation(
+                    deviceRotation = Surface.ROTATION_0,
+                    displayRotation = Surface.ROTATION_0,
+                )
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f, orientation = orientation0)
+            advanceUntilIdle()
+
+            assertEquals(Surface.ROTATION_0, cameraController.captureInvocations.last().targetRotation)
+            assertEquals(0.75f, decoder.fileDecodeViewportRatios.last() ?: 0f, 0.001f)
+        }
 }
 
 private class FakeBoundedBitmapDecoder : BoundedBitmapDecoder {
     val fileDecodeCalls = mutableListOf<Pair<File, CameraAspectRatio>>()
+    val fileDecodeViewportRatios = mutableListOf<Float?>()
     val uriDecodeCalls = mutableListOf<Pair<String, CameraAspectRatio>>()
     var importGate: CompletableDeferred<Unit>? = null
     var shouldFailNextDecode: Boolean = false
@@ -414,6 +478,7 @@ private class FakeBoundedBitmapDecoder : BoundedBitmapDecoder {
         persist: suspend (Int, Int, Long?, (OutputStream) -> Unit) -> AppResult<T>,
     ): AppResult<T> {
         fileDecodeCalls += file to aspectRatio
+        fileDecodeViewportRatios += viewportAspectRatio
         if (shouldFailNextDecode) {
             return AppResult.Error(IOException("Decode failed"))
         }

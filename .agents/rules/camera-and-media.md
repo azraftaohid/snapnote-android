@@ -38,7 +38,10 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
   set `surfaceProvider`, then `bindToLifecycle`. Never bind before `PreviewView` exists. Gate Flip with `hasCamera(selector)`.
 - Bind failure ⇒ `CameraUiState.Error` + Retry. Clear error on Retry, lens change, and `ON_RESUME`; never latch it.
 - Observe `cameraInfo.zoomState` reactively (handle `null` initial value); offer/clamp only `minZoomRatio..maxZoomRatio`.
-- Update `imageCapture.targetRotation` from `DisplayManager.DisplayListener` (180° flips don't recreate).
+- `Preview.targetRotation` follows display rotation via `DisplayManager.DisplayListener` (180° flips don't recreate);
+  `ImageCapture.targetRotation` is set per capture from physical device orientation (`OrientationEventListener`,
+  lifecycle-scoped, with hysteresis), snapshotted at shutter tap. For quarter turns relative to the display, the aspect
+  crop uses the reciprocal viewport ratio, and HUD icons/labels rotate in place (wide pills do not).
 - Camera controller owns the capture executor; shut it down only after unbind and in-flight callbacks.
 - Flash via `imageCapture.flashMode` only when `cameraInfo.hasFlashUnit()`; torch stays off.
 

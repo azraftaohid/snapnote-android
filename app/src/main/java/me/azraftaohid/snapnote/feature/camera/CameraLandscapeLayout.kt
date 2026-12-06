@@ -41,6 +41,7 @@ internal fun CameraLandscapeLayout(
     focusTapOffset: Offset?,
     focusRingScale: Float,
     showShutterFlash: Boolean,
+    hudContentRotation: Float,
     snackbarHostState: SnackbarHostState,
     onPreviewViewAvailable: (PreviewView?) -> Unit,
     onTapFocus: (Offset) -> Unit,
@@ -65,6 +66,7 @@ internal fun CameraLandscapeLayout(
                 showFlashStatusPill = showFlashStatusPill,
                 showAspectStatusPill = showAspectStatusPill,
                 compactVertical = true,
+                hudContentRotation = hudContentRotation,
                 onCyclePostCaptureMode = onCyclePostCaptureMode,
                 onCycleAspectRatio = onCycleAspectRatio,
                 onCycleFlashMode = onCycleFlashMode,
@@ -134,6 +136,7 @@ internal fun CameraLandscapeLayout(
                                 uiState.hasCameraPermission &&
                                     uiState.bindState == CameraBindState.Bound &&
                                     !uiState.isBusy,
+                            contentRotationDegrees = hudContentRotation,
                             onSelectZoom = onSelectZoom,
                         )
                     }
@@ -162,6 +165,7 @@ internal fun CameraLandscapeLayout(
             LandscapeRightControlDeck(
                 uiState = uiState,
                 postCaptureBehavior = settings.postCaptureBehavior,
+                hudContentRotation = hudContentRotation,
                 onImportPhoto = onImportPhoto,
                 onToggleLens = onToggleLens,
                 onOpenRecentCaptures = onOpenRecentCaptures,
@@ -175,6 +179,7 @@ internal fun CameraLandscapeLayout(
 private fun LandscapeRightControlDeck(
     uiState: CameraUiState,
     postCaptureBehavior: PostCaptureBehavior,
+    hudContentRotation: Float,
     onImportPhoto: () -> Unit,
     onToggleLens: () -> Unit,
     onOpenRecentCaptures: () -> Unit,
@@ -203,6 +208,7 @@ private fun LandscapeRightControlDeck(
                 active = false,
                 sizeDp = 48,
                 enabled = !uiState.isBusy,
+                contentRotationDegrees = hudContentRotation,
                 testTag = "import_photo_button",
                 onClick = onImportPhoto,
             )
@@ -213,6 +219,7 @@ private fun LandscapeRightControlDeck(
                 active = false,
                 sizeDp = 48,
                 enabled = uiState.canSwitchLens && !uiState.isBusy,
+                contentRotationDegrees = hudContentRotation,
                 testTag = "switch_camera_lens_button",
                 onClick = onToggleLens,
             )
@@ -220,6 +227,7 @@ private fun LandscapeRightControlDeck(
             SnapsBadgedButton(
                 savedSnapCount = uiState.savedSnapCount,
                 sizeDp = 48,
+                contentRotationDegrees = hudContentRotation,
                 onClick = onOpenRecentCaptures,
             )
         }
@@ -228,6 +236,7 @@ private fun LandscapeRightControlDeck(
             postCaptureBehavior = postCaptureBehavior,
             isCapturing = uiState.isCapturing,
             enabled = uiState.canCapture,
+            contentRotationDegrees = hudContentRotation,
             onClick = onShutterClick,
         )
     }

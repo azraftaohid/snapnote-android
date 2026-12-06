@@ -276,7 +276,10 @@ class CameraViewModel
             }
         }
 
-        fun onCapturePhoto(viewportAspectRatio: Float) {
+        fun onCapturePhoto(
+            viewportAspectRatio: Float,
+            orientation: CaptureOrientation,
+        ) {
             val current = _uiState.value
             if (!current.canCapture) return
             if (!captureImportMutex.tryLock()) return
@@ -297,6 +300,7 @@ class CameraViewModel
                             outputFile = targetFile,
                             lensFacing = captureState.lensFacing,
                             flashMode = captureState.effectiveFlashMode,
+                            targetRotation = orientation.deviceRotation,
                         )
                     val capturedFile =
                         when (captureResult) {
@@ -307,11 +311,18 @@ class CameraViewModel
                             }
                         }
 
+                    val effectiveViewportAspectRatio =
+                        if (orientation.isQuarterTurnFromDisplay && viewportAspectRatio > 0f) {
+                            1f / viewportAspectRatio
+                        } else {
+                            viewportAspectRatio
+                        }
+
                     val draftResult =
                         boundedBitmapDecoder.decodeFileAndWriteJpeg(
                             file = capturedFile,
                             aspectRatio = captureState.settings.cameraAspectRatio,
-                            viewportAspectRatio = viewportAspectRatio,
+                            viewportAspectRatio = effectiveViewportAspectRatio,
                         ) { width, height, _, writer ->
                             draftRepository.createDraft(
                                 baseFileWriter = writer,

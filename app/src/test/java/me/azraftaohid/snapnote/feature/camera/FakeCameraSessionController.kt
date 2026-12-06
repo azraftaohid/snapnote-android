@@ -27,6 +27,7 @@ data class FakeCaptureInvocation(
     val lensFacing: CameraLensFacing,
     val flashMode: CameraFlashMode,
     val mirroredHorizontally: Boolean,
+    val targetRotation: Int,
 )
 
 @Singleton
@@ -209,6 +210,7 @@ class FakeCameraSessionController
             outputFile: File,
             lensFacing: CameraLensFacing,
             flashMode: CameraFlashMode,
+            targetRotation: Int,
         ): AppResult<File> {
             val mirrored = lensFacing == CameraLensFacing.FRONT
             captureInvocations +=
@@ -217,6 +219,7 @@ class FakeCameraSessionController
                     lensFacing = lensFacing,
                     flashMode = flashMode,
                     mirroredHorizontally = mirrored,
+                    targetRotation = targetRotation,
                 )
             captureGate?.await()
 

@@ -66,6 +66,7 @@ internal fun BoxScope.CameraPortraitLayout(
     focusTapOffset: Offset?,
     focusRingScale: Float,
     showShutterFlash: Boolean,
+    hudContentRotation: Float,
     snackbarHostState: SnackbarHostState,
     onPreviewViewAvailable: (PreviewView?) -> Unit,
     onTapFocus: (Offset) -> Unit,
@@ -137,6 +138,7 @@ internal fun BoxScope.CameraPortraitLayout(
         showFlashStatusPill = showFlashStatusPill,
         showAspectStatusPill = showAspectStatusPill,
         compactVertical = false,
+        hudContentRotation = hudContentRotation,
         modifier = Modifier.align(Alignment.TopCenter),
         onCyclePostCaptureMode = onCyclePostCaptureMode,
         onCycleAspectRatio = onCycleAspectRatio,
@@ -168,6 +170,7 @@ internal fun BoxScope.CameraPortraitLayout(
                         uiState.hasCameraPermission &&
                             uiState.bindState == CameraBindState.Bound &&
                             !uiState.isBusy,
+                    contentRotationDegrees = hudContentRotation,
                     onSelectZoom = onSelectZoom,
                 )
             }
@@ -236,6 +239,7 @@ internal fun BoxScope.CameraPortraitLayout(
                             active = false,
                             sizeDp = 54,
                             enabled = !uiState.isBusy,
+                            contentRotationDegrees = hudContentRotation,
                             testTag = "import_photo_button",
                             onClick = onImportPhoto,
                         )
@@ -251,6 +255,7 @@ internal fun BoxScope.CameraPortraitLayout(
                         postCaptureBehavior = settings.postCaptureBehavior,
                         isCapturing = uiState.isCapturing,
                         enabled = uiState.canCapture,
+                        contentRotationDegrees = hudContentRotation,
                         onClick = { onShutterClick(viewportAspectRatio) },
                     )
 
@@ -265,6 +270,7 @@ internal fun BoxScope.CameraPortraitLayout(
                                 active = false,
                                 sizeDp = 54,
                                 enabled = uiState.canSwitchLens && !uiState.isBusy,
+                                contentRotationDegrees = hudContentRotation,
                                 testTag = "switch_camera_lens_button",
                                 onClick = onToggleLens,
                             )
@@ -280,6 +286,7 @@ internal fun BoxScope.CameraPortraitLayout(
                             SnapsBadgedButton(
                                 savedSnapCount = uiState.savedSnapCount,
                                 sizeDp = 54,
+                                contentRotationDegrees = hudContentRotation,
                                 onClick = onOpenRecentCaptures,
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -323,6 +330,7 @@ internal fun BoxScope.CameraPortraitLayout(
 internal fun SnapsBadgedButton(
     savedSnapCount: Int,
     sizeDp: Int,
+    contentRotationDegrees: Float = 0f,
     onClick: () -> Unit,
 ) {
     BadgedBox(
@@ -343,6 +351,7 @@ internal fun SnapsBadgedButton(
             active = false,
             sizeDp = sizeDp,
             highlightBorder = savedSnapCount > 0,
+            contentRotationDegrees = contentRotationDegrees,
             testTag = "open_recent_snaps_button",
             onClick = onClick,
         )

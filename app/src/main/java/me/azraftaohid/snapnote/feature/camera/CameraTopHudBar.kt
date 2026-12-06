@@ -67,6 +67,7 @@ internal fun CameraTopHudBar(
     onCycleFlashMode: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
+    hudContentRotation: Float = 0f,
 ) {
     val settings = uiState.settings
     val selectedRatio = settings.cameraAspectRatio
@@ -144,6 +145,7 @@ internal fun CameraTopHudBar(
                     contentDescription = aspectCd,
                     highlightBorder = selectedRatio != CameraAspectRatio.RATIO_4_3,
                     testTag = "toggle_aspect_ratio_button",
+                    contentRotationDegrees = hudContentRotation,
                     onClick = onCycleAspectRatio,
                 )
 
@@ -170,6 +172,7 @@ internal fun CameraTopHudBar(
                     active = uiState.isFlashAvailable && effectiveFlashMode != CameraFlashMode.OFF,
                     enabled = uiState.isFlashAvailable,
                     testTag = "toggle_flash_button",
+                    contentRotationDegrees = hudContentRotation,
                     onClick = onCycleFlashMode,
                 )
 
@@ -178,6 +181,7 @@ internal fun CameraTopHudBar(
                     contentDescription = stringResource(R.string.open_settings),
                     active = false,
                     testTag = "open_settings_button",
+                    contentRotationDegrees = hudContentRotation,
                     onClick = onOpenSettings,
                 )
             }
