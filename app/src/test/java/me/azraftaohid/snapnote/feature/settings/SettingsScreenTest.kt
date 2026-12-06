@@ -2,6 +2,9 @@ package me.azraftaohid.snapnote.feature.settings
 
 import android.graphics.Bitmap
 import androidx.activity.compose.setContent
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -166,6 +169,19 @@ class SettingsScreenTest {
             .assertContentDescriptionEquals("Amber")
             .assertTouchSizeAtLeast(48.dp)
 
+        // Sliders expose TalkBack content descriptions
+        list.performScrollToNode(hasTestTag("setting_text_size_slider"))
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("setting_text_size_slider")
+            .assertContentDescriptionEquals("Text size")
+
+        list.performScrollToNode(hasTestTag("setting_brush_width_slider"))
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("setting_brush_width_slider")
+            .assertContentDescriptionEquals("Brush stroke width")
+
         // Bottom action buttons meet 48dp targets
         list.performScrollToNode(hasTestTag("reset_settings_button"))
         composeTestRule.waitForIdle()
@@ -271,5 +287,76 @@ class SettingsScreenTest {
             "Expected brush width > 6f after rightward drag, was $lastWrittenBrushWidth",
             lastWrittenBrushWidth > 6f,
         )
+    }
+
+    @Test
+    fun sliderWriteFailure_resetsDisplayedValueToPersistedSetting() {
+        var uiState by mutableStateOf(SettingsUiState())
+
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme {
+                    SettingsScreen(
+                        uiState = uiState,
+                        onNavigateBack = {},
+                        onSelectPostCaptureBehavior = {},
+                        onToggleAutoKeyboard = {},
+                        onSelectDefaultTextBg = {},
+                        onSelectDefaultTextFont = {},
+                        onChangeDefaultTextSize = {
+                            // Simulate failed DataStore write: settings unchanged, writeFailureCount increments
+                            uiState =
+                                uiState.copy(
+                                    snackbarEvent = SettingsSnackbarEvent.UPDATE_FAILED,
+                                    writeFailureCount = uiState.writeFailureCount + 1,
+                                )
+                        },
+                        onSelectDefaultTextColor = {},
+                        onSelectDefaultBrushType = {},
+                        onSelectDefaultBrushColor = {},
+                        onChangeDefaultBrushWidth = {},
+                        onSelectCameraAspectRatio = {},
+                        onToggleTimestamp = {},
+                        onToggleGrid = {},
+                        onToggleHaptics = {},
+                        onToggleWorkflowHints = {},
+                        onResetDefaults = {},
+                        onClearAllSnaps = {},
+                        onSnackbarHandled = { uiState = uiState.copy(snackbarEvent = null) },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("setting_text_size_slider"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("24 sp").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("setting_text_size_slider").performTouchInput {
+            down(center)
+            moveTo(Offset(right * 0.9f, centerY))
+            up()
+        }
+        composeTestRule.waitForIdle()
+
+        // After write failure, displayed slider label snaps back to persisted 24 sp
+        composeTestRule.onNodeWithText("24 sp").assertIsDisplayed()
+    }
+
+    @Test
+    fun confirmationDialog_survivesActivityRecreate() {
+        openSettings()
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("reset_settings_button"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("reset_settings_button").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Reset all settings?").assertIsDisplayed()
+
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Reset all settings?").assertIsDisplayed()
     }
 }

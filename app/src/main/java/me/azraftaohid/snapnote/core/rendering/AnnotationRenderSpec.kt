@@ -1,6 +1,7 @@
 package me.azraftaohid.snapnote.core.rendering
 
 import android.graphics.Color
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import kotlin.math.min
 import kotlin.math.pow
@@ -19,8 +20,8 @@ object AnnotationRenderSpec {
     const val TEXT_LINE_SPACING_MULTIPLIER: Float = 1.05f
     const val TEXT_PAD_H_DP: Float = 14f
     const val TEXT_PAD_V_DP: Float = 8f
-    const val TEXT_MIN_FONT_SIZE_SP: Float = 14f
-    const val TEXT_MAX_FONT_SIZE_SP: Float = 48f
+    const val TEXT_MIN_FONT_SIZE_SP: Float = SnapNoteSettings.MIN_TEXT_SIZE_SP
+    const val TEXT_MAX_FONT_SIZE_SP: Float = SnapNoteSettings.MAX_TEXT_SIZE_SP
 
     const val HIGHLIGHTER_WIDTH_MULTIPLIER: Float = 2.4f
     const val HIGHLIGHTER_ALPHA: Int = 0x78
@@ -30,8 +31,8 @@ object AnnotationRenderSpec {
     const val ARROW_WING_ANGLE_DEGREES: Double = 28.0
     const val MIN_ARROW_LENGTH_DP: Float = 12f
 
-    const val BRUSH_MIN_WIDTH_DP: Float = 2f
-    const val BRUSH_MAX_WIDTH_DP: Float = 22f
+    const val BRUSH_MIN_WIDTH_DP: Float = SnapNoteSettings.MIN_BRUSH_WIDTH_DP
+    const val BRUSH_MAX_WIDTH_DP: Float = SnapNoteSettings.MAX_BRUSH_WIDTH_DP
 
     const val SOLID_BANNER_DARK_TEXT_ARGB: Int = 0xFF111318.toInt()
     const val SOLID_BANNER_LIGHT_TEXT_ARGB: Int = 0xFFFFFFFF.toInt()

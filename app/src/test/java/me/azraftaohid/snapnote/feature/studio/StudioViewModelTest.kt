@@ -44,6 +44,7 @@ import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
+import me.azraftaohid.snapnote.core.rendering.SnapCaptionFormatter
 import me.azraftaohid.snapnote.core.rendering.TimestampFormatter
 import me.azraftaohid.snapnote.core.storage.DefaultSnapFileStore
 import me.azraftaohid.snapnote.navigation.StudioKey
@@ -89,6 +90,7 @@ class StudioViewModelTest {
     private lateinit var mediaStoreExporter: MediaStoreExporter
     private lateinit var renderer: AnnotationRenderer
     private lateinit var timestampFormatter: TimestampFormatter
+    private lateinit var snapCaptionFormatter: SnapCaptionFormatter
 
     @Before
     fun setUp() {
@@ -103,6 +105,7 @@ class StudioViewModelTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         renderer = AnnotationRenderer(FontProvider(context))
         timestampFormatter = TimestampFormatter(Locale.US, is24HourFormat = true, timeZone = TimeZone.getTimeZone("UTC"))
+        snapCaptionFormatter = SnapCaptionFormatter(context)
         snapRepository = FakeStudioSnapRepository(fileStore)
     }
 
@@ -155,6 +158,7 @@ class StudioViewModelTest {
             mediaStoreExporter = mediaStoreExporter,
             annotationRenderer = renderer,
             timestampFormatter = timestampFormatter,
+            snapCaptionFormatter = snapCaptionFormatter,
             ioDispatcher = testDispatcher,
             appScope = appScope,
         )
@@ -524,6 +528,178 @@ class StudioViewModelTest {
             assertNotNull(shareReq)
             assertTrue(File(shareReq!!.filePath).isFile)
         }
+
+    @Test
+    fun postSaveEdit_synchronouslyAssignsNewDraftIdInSavedStateHandle_andSurvivesOnStopAndProcessDeath() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-initial")
+            val sharedHandle = SavedStateHandle()
+
+            val vm1 = createViewModel(StudioKey(draftId = draft.id), savedStateHandle = sharedHandle)
+            advanceUntilIdle()
+
+            // Initial save deletes original draft
+            vm1.onUpdateActiveText("Saved Baseline")
+            vm1.onFinishTextEditing()
+            vm1.onSaveSnap()
+            advanceUntilIdle()
+            assertTrue(draft.id !in draftRepository.drafts)
+            val savedSnapId = vm1.uiState.value.savedSnapId
+            assertNotNull(savedSnapId)
+
+            // First post-save edit MUST synchronously assign & persist a new KEY_DRAFT_ID before ON_STOP
+            vm1.onSelectTool(ActiveAnnotationTool.SKETCH)
+            vm1.onAddSketchStroke(
+                points = listOf(NormalizedPoint(0.2f, 0.2f), NormalizedPoint(0.8f, 0.8f)),
+                canvasWidthPx = 400f,
+                canvasHeightPx = 500f,
+            )
+            val newDraftId = sharedHandle.get<String>(StudioViewModel.KEY_DRAFT_ID)
+            assertNotNull(newDraftId)
+            assertNotEquals("New draft ID must be assigned synchronously on first post-save edit", draft.id, newDraftId)
+
+            // Immediate ON_STOP flushes post-save edits into the newly reserved draft ID
+            vm1.onStop()
+            advanceUntilIdle()
+            val persistedPostSaveDraft = draftRepository.drafts[newDraftId]
+            assertNotNull(persistedPostSaveDraft)
+            assertEquals(1, persistedPostSaveDraft!!.annotations.strokes.size)
+
+            // Process death: brand-new ViewModel with the same SavedStateHandle restores post-save edits
+            val vm2 = createViewModel(StudioKey(draftId = draft.id), savedStateHandle = sharedHandle)
+            advanceUntilIdle()
+            assertEquals(newDraftId, vm2.uiState.value.draftId)
+            assertEquals(1, vm2.uiState.value.doc.textOverlays.size)
+            assertEquals(1, vm2.uiState.value.doc.strokes.size)
+            assertTrue(vm2.uiState.value.isDirty)
+        }
+
+    @Test
+    fun share_reusesSavedRenderWhenTimestampUnchanged_andRerendersWhenTimestampSettingToggles() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-stamp-share")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+
+            // Save with autoStampTimestamp = true (default)
+            vm.onUpdateActiveText("Timestamped Note")
+            vm.onFinishTextEditing()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+            val savedSnap = snapRepository.snapsById[vm.uiState.value.savedSnapId!!]!!
+            val savedRenderPath = fileStore.resolveSnapFile(savedSnap.renderFile).path
+
+            // Clean share with same timestamp setting reuses saved render file
+            vm.onShareSnap()
+            advanceUntilIdle()
+            val cleanShareReq = vm.uiState.value.pendingShareRequest
+            assertEquals(savedRenderPath, cleanShareReq?.filePath)
+            vm.onShareHandled()
+
+            // Toggle autoStampTimestamp -> clean share MUST render a fresh file in cacheDir/shared
+            settingsRepository.updateAutoStampTimestamp(false)
+            advanceUntilIdle()
+            vm.onShareSnap()
+            advanceUntilIdle()
+            val toggledShareReq = vm.uiState.value.pendingShareRequest
+            val toggledSharePath = toggledShareReq?.filePath
+            assertNotNull(toggledSharePath)
+            assertNotEquals("Stale saved render must not be reused after timestamp toggle", savedRenderPath, toggledSharePath)
+            assertTrue(File(toggledSharePath!!).isFile)
+        }
+
+    @Test
+    fun savedBanner_isClearedImmediatelyOnAnyEdit_andCleanBackDeletesUnusedDraft() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-banner-clear")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+
+            vm.onUpdateActiveText("Saved Note")
+            vm.onFinishTextEditing()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+            assertTrue(vm.uiState.value.savedBannerVisible)
+
+            // Any subsequent edit clears savedBannerVisible immediately
+            vm.onSelectTool(ActiveAnnotationTool.SKETCH)
+            vm.onAddSketchStroke(
+                points = listOf(NormalizedPoint(0.3f, 0.3f)),
+                canvasWidthPx = 400f,
+                canvasHeightPx = 500f,
+            )
+            assertFalse(vm.uiState.value.savedBannerVisible)
+
+            // Clean Back on a fresh unedited draft deletes the draft and emits POP_BACK
+            val unusedDraft = seedDraft(draftId = "draft-clean-back")
+            val vmClean = createViewModel(StudioKey(draftId = unusedDraft.id))
+            advanceUntilIdle()
+            // Close initial empty text edit first, then press Back cleanly
+            vmClean.onBackPressed()
+            vmClean.onBackPressed()
+            advanceUntilIdle()
+            assertEquals(StudioNavigationEvent.POP_BACK, vmClean.uiState.value.pendingNavigation)
+            assertTrue("Unused draft must be deleted on clean Back", unusedDraft.id !in draftRepository.drafts)
+        }
+
+    @Test
+    fun isSharing_blocksBackAndRetake_andOnClearedDoesNotSynchronouslyRecycleBaseBitmap() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-sharing-guard")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+            val baseBitmap = vm.uiState.value.baseBitmap
+            assertNotNull(baseBitmap)
+
+            // Launch share without advancing ioDispatcher yet -> isSharing is true
+            vm.onShareSnap()
+            assertTrue(vm.uiState.value.isSharing)
+
+            vm.onBackPressed()
+            vm.onRetakeClicked()
+            assertNull(vm.uiState.value.pendingNavigation)
+            assertFalse(vm.uiState.value.showDiscardDialog)
+
+            // Complete share, then invoke onCleared via reflection -> baseBitmap is cleared from state
+            // without synchronously calling baseBitmap.recycle()
+            advanceUntilIdle()
+            assertFalse(vm.uiState.value.isSharing)
+
+            val onClearedMethod = StudioViewModel::class.java.getDeclaredMethod("onCleared")
+            onClearedMethod.isAccessible = true
+            onClearedMethod.invoke(vm)
+
+            assertNull(vm.uiState.value.baseBitmap)
+            assertFalse("onCleared must not synchronously recycle baseBitmap", baseBitmap!!.isRecycled)
+            baseBitmap.recycle()
+        }
+
+    @Test
+    fun localizedCaptions_formatSketchPluralsAndDefaultCaption() =
+        runTest(testDispatcher) {
+            val draft = seedDraft(draftId = "draft-captions")
+            val vm = createViewModel(StudioKey(draftId = draft.id))
+            advanceUntilIdle()
+
+            // Empty doc -> default localized caption
+            vm.onFinishTextEditing()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+            assertEquals("Captured frame", snapRepository.snapsById[vm.uiState.value.savedSnapId!!]?.caption)
+
+            // Single sketch stroke -> singular plural form
+            vm.onSelectTool(ActiveAnnotationTool.SKETCH)
+            vm.onAddSketchStroke(listOf(NormalizedPoint(0.5f, 0.5f)), 400f, 500f)
+            vm.onSaveSnap()
+            advanceUntilIdle()
+            assertEquals("Freehand sketch (1 stroke)", snapRepository.snapsById[vm.uiState.value.savedSnapId!!]?.caption)
+
+            // Two sketch strokes -> plural form
+            vm.onAddSketchStroke(listOf(NormalizedPoint(0.4f, 0.4f)), 400f, 500f)
+            vm.onSaveSnap()
+            advanceUntilIdle()
+            assertEquals("Freehand sketch (2 strokes)", snapRepository.snapsById[vm.uiState.value.savedSnapId!!]?.caption)
+        }
 }
 
 private class FakeStudioSettingsRepository : SettingsRepository {
@@ -553,7 +729,10 @@ private class FakeStudioSettingsRepository : SettingsRepository {
 
     override suspend fun updateCameraAspectRatio(ratio: CameraAspectRatio): AppResult<Unit> = AppResult.Success(Unit)
 
-    override suspend fun updateAutoStampTimestamp(enabled: Boolean): AppResult<Unit> = AppResult.Success(Unit)
+    override suspend fun updateAutoStampTimestamp(enabled: Boolean): AppResult<Unit> {
+        state.update { it.copy(autoStampTimestamp = enabled) }
+        return AppResult.Success(Unit)
+    }
 
     override suspend fun updateShowCompositionGrid(enabled: Boolean): AppResult<Unit> = AppResult.Success(Unit)
 
@@ -586,9 +765,13 @@ private class FakeStudioDraftRepository : DraftRepository {
         return AppResult.Success(draft)
     }
 
-    override suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft> {
-        val id = UUID.randomUUID().toString()
-        val draft = Draft(id, snap.id, "$id.jpg", snap.createdAtMillis, snap.updatedAtMillis, snap.width, snap.height, snap.annotations)
+    override suspend fun createDraftFromSnap(
+        snap: Snap,
+        draftId: String?,
+        initialAnnotations: AnnotationDoc,
+    ): AppResult<Draft> {
+        val id = draftId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
+        val draft = Draft(id, snap.id, "$id.jpg", snap.createdAtMillis, snap.updatedAtMillis, snap.width, snap.height, initialAnnotations)
         drafts[id] = draft
         return AppResult.Success(draft)
     }

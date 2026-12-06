@@ -35,6 +35,7 @@ class SettingsViewModel
                     settings = settings,
                     isClearingSnaps = local.isClearingSnaps,
                     snackbarEvent = local.snackbarEvent,
+                    writeFailureCount = local.writeFailureCount,
                 )
             }.stateIn(
                 scope = viewModelScope,
@@ -136,7 +137,12 @@ class SettingsViewModel
         private fun updateSetting(block: suspend () -> AppResult<Unit>) {
             viewModelScope.launch {
                 if (block() is AppResult.Error) {
-                    localState.update { it.copy(snackbarEvent = SettingsSnackbarEvent.UPDATE_FAILED) }
+                    localState.update {
+                        it.copy(
+                            snackbarEvent = SettingsSnackbarEvent.UPDATE_FAILED,
+                            writeFailureCount = it.writeFailureCount + 1,
+                        )
+                    }
                 }
             }
         }
@@ -144,5 +150,6 @@ class SettingsViewModel
         private data class LocalSettingsState(
             val isClearingSnaps: Boolean = false,
             val snackbarEvent: SettingsSnackbarEvent? = null,
+            val writeFailureCount: Int = 0,
         )
     }

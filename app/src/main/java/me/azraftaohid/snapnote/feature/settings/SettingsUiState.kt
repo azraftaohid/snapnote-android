@@ -12,4 +12,5 @@ data class SettingsUiState(
     val settings: SnapNoteSettings = SnapNoteSettings(),
     val isClearingSnaps: Boolean = false,
     val snackbarEvent: SettingsSnackbarEvent? = null,
+    val writeFailureCount: Int = 0,
 )

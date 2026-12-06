@@ -105,7 +105,14 @@ data class SnapNoteSettings(
     val showCompositionGrid: Boolean = true,
     val hapticFeedback: Boolean = true,
     val showWorkflowHints: Boolean = false,
-)
+) {
+    companion object {
+        const val MIN_TEXT_SIZE_SP: Float = 14f
+        const val MAX_TEXT_SIZE_SP: Float = 48f
+        const val MIN_BRUSH_WIDTH_DP: Float = 2f
+        const val MAX_BRUSH_WIDTH_DP: Float = 22f
+    }
+}
 
 data class AnnotationDoc(
     val textOverlays: List<TextOverlayItem> = emptyList(),

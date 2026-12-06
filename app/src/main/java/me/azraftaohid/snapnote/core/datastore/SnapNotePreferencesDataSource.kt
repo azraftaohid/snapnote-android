@@ -67,14 +67,22 @@ class SnapNotePreferencesDataSource
                             prefs[Keys.DEFAULT_TEXT_FONT]?.let {
                                 runCatching { TextFontOption.valueOf(it) }.getOrNull()
                             } ?: TextFontOption.DISPLAY_GROTESK,
-                        defaultTextSizeSp = prefs[Keys.DEFAULT_TEXT_SIZE] ?: 24f,
+                        defaultTextSizeSp =
+                            (prefs[Keys.DEFAULT_TEXT_SIZE] ?: 24f).coerceIn(
+                                SnapNoteSettings.MIN_TEXT_SIZE_SP,
+                                SnapNoteSettings.MAX_TEXT_SIZE_SP,
+                            ),
                         defaultTextColorArgb = prefs[Keys.DEFAULT_TEXT_COLOR] ?: 0xFFFFFFFF.toInt(),
                         defaultBrushType =
                             prefs[Keys.DEFAULT_BRUSH_TYPE]?.let {
                                 runCatching { BrushType.valueOf(it) }.getOrNull()
                             } ?: BrushType.INK_PEN,
                         defaultBrushColorArgb = prefs[Keys.DEFAULT_BRUSH_COLOR] ?: 0xFFFF8A2B.toInt(),
-                        defaultBrushWidthDp = prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f,
+                        defaultBrushWidthDp =
+                            (prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f).coerceIn(
+                                SnapNoteSettings.MIN_BRUSH_WIDTH_DP,
+                                SnapNoteSettings.MAX_BRUSH_WIDTH_DP,
+                            ),
                         cameraAspectRatio =
                             prefs[Keys.CAMERA_ASPECT_RATIO]?.let {
                                 runCatching { CameraAspectRatio.valueOf(it) }.getOrNull()
@@ -103,7 +111,10 @@ class SnapNotePreferencesDataSource
         }
 
         suspend fun updateDefaultTextSize(sizeSp: Float) {
-            dataStore.edit { it[Keys.DEFAULT_TEXT_SIZE] = sizeSp.coerceIn(14f, 48f) }
+            dataStore.edit {
+                it[Keys.DEFAULT_TEXT_SIZE] =
+                    sizeSp.coerceIn(SnapNoteSettings.MIN_TEXT_SIZE_SP, SnapNoteSettings.MAX_TEXT_SIZE_SP)
+            }
         }
 
         suspend fun updateDefaultTextColor(colorArgb: Int) {
@@ -119,7 +130,10 @@ class SnapNotePreferencesDataSource
         }
 
         suspend fun updateDefaultBrushWidth(widthDp: Float) {
-            dataStore.edit { it[Keys.DEFAULT_BRUSH_WIDTH] = widthDp.coerceIn(2f, 24f) }
+            dataStore.edit {
+                it[Keys.DEFAULT_BRUSH_WIDTH] =
+                    widthDp.coerceIn(SnapNoteSettings.MIN_BRUSH_WIDTH_DP, SnapNoteSettings.MAX_BRUSH_WIDTH_DP)
+            }
         }
 
         suspend fun updateCameraAspectRatio(ratio: CameraAspectRatio) {

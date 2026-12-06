@@ -82,8 +82,10 @@ class ContentResolverMediaStoreClient
 /**
  * Exports rendered JPEG snaps to `Pictures/SnapNote` via [MediaStoreClient].
  *
- * Overwriting an existing [existingGalleryUri] never deletes the user's prior photo if writing
- * fails; only newly inserted pending rows are deleted on failure.
+ * Updating an existing [existingGalleryUri] uses an atomic swap: a new `IS_PENDING=1` row is
+ * written and published (`IS_PENDING=0`) first, and the superseded row is deleted on a
+ * best-effort basis only after publication succeeds. Mid-write failures never truncate or delete
+ * the user's prior gallery photo; only newly inserted pending rows are deleted on failure.
  */
 @Singleton
 class MediaStoreExporter
@@ -103,31 +105,25 @@ class MediaStoreExporter
                         existingGalleryUri
                             ?.takeIf { it.isNotBlank() }
                             ?.let { runCatching { Uri.parse(it) }.getOrNull() }
-                    if (existingUri != null && tryOverwriteExisting(existingUri, writer)) {
-                        existingUri.toString()
-                    } else {
-                        insertNewPendingRow(displayName = displayName, writer = writer)
+                    val newUri = insertNewPendingRow(displayName = displayName, writer = writer)
+                    if (existingUri != null && existingUri.toString() != newUri) {
+                        deleteSupersededRowBestEffort(existingUri)
                     }
+                    newUri
                 }
             }
 
-        private fun tryOverwriteExisting(
-            existingUri: Uri,
-            writer: (OutputStream) -> Unit,
-        ): Boolean =
+        private fun deleteSupersededRowBestEffort(existingUri: Uri) {
             try {
-                val stream = mediaStoreClient.openOutputStream(existingUri, MODE_OVERWRITE) ?: return false
-                stream.use { out ->
-                    writer(out)
-                    out.flush()
-                }
-                true
+                mediaStoreClient.delete(existingUri)
             } catch (e: CancellationException) {
                 throw e
+            } catch (_: SecurityException) {
+                // Best-effort cleanup: app may no longer own the prior MediaStore row.
             } catch (_: Throwable) {
-                // Never delete the user's prior gallery photo when overwriting fails.
-                false
+                // Best-effort cleanup: never fail an already-published export if old row removal fails.
             }
+        }
 
         private fun insertNewPendingRow(
             displayName: String,
@@ -162,7 +158,6 @@ class MediaStoreExporter
         companion object {
             const val MIME_TYPE_JPEG = "image/jpeg"
             const val MODE_WRITE_NEW = "w"
-            const val MODE_OVERWRITE = "wt"
             val SNAPNOTE_PICTURES_RELATIVE_PATH: String = "${Environment.DIRECTORY_PICTURES}/SnapNote"
         }
     }

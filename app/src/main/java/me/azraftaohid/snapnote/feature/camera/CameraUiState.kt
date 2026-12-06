@@ -17,9 +17,11 @@ enum class CameraSnackbarEvent {
 
 data class CameraUiState(
     val settings: SnapNoteSettings = SnapNoteSettings(),
+    val isSettingsLoaded: Boolean = false,
     val savedSnapCount: Int = 0,
     val permissionStatus: CameraPermissionStatus = CameraPermissionStatus.REQUESTABLE,
     val hasRequestedCameraPermission: Boolean = false,
+    val hasAutoPromptedCameraPermission: Boolean = false,
     val bindState: CameraBindState = CameraBindState.Idle,
     val lensFacing: CameraLensFacing = CameraLensFacing.BACK,
     val flashMode: CameraFlashMode = CameraFlashMode.OFF,

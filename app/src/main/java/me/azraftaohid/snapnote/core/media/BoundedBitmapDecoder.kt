@@ -20,6 +20,7 @@ import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
@@ -96,44 +97,8 @@ class DefaultBoundedBitmapDecoder
         ): AppResult<DecodedBitmapResult> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    require(maxDimensionPx > 0) { "maxDimensionPx must be positive" }
-                    if (!file.isFile) {
-                        throw IOException("Image file does not exist: ${file.name}")
-                    }
-
-                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    file.inputStream().use { stream ->
-                        BitmapFactory.decodeStream(stream, null, boundsOpts)
-                    }
-                    val rawW = boundsOpts.outWidth
-                    val rawH = boundsOpts.outHeight
-                    if (rawW <= 0 || rawH <= 0) {
-                        throw IOException("Unable to read image bounds for ${file.name}")
-                    }
-
-                    val sampleSize = calculateInSampleSize(rawW, rawH, maxDimensionPx)
-                    val decodeOpts =
-                        BitmapFactory.Options().apply {
-                            inSampleSize = sampleSize
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                        }
-                    val sampled =
-                        file.inputStream().use { stream ->
-                            BitmapFactory.decodeStream(stream, null, decodeOpts)
-                        } ?: throw IOException("Unable to decode image file: ${file.name}")
-
-                    val exif = ExifInterface(file)
-                    val orientation =
-                        exif.getAttributeInt(
-                            ExifInterface.TAG_ORIENTATION,
-                            ExifInterface.ORIENTATION_NORMAL,
-                        )
-                    val exifCreatedAtMillis = parseExifCreatedAtMillis(exif)
-
-                    finalizeDecodedBitmap(
-                        sampled = sampled,
-                        orientation = orientation,
-                        exifCreatedAtMillis = exifCreatedAtMillis,
+                    decodeFileInternal(
+                        file = file,
                         aspectRatio = aspectRatio,
                         viewportAspectRatio = viewportAspectRatio,
                         maxDimensionPx = maxDimensionPx,
@@ -152,51 +117,86 @@ class DefaultBoundedBitmapDecoder
                     require(maxDimensionPx > 0) { "maxDimensionPx must be positive" }
                     val uri = Uri.parse(uriString)
                     val resolver = appContext.contentResolver
-
-                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-                    resolver.openInputStream(uri)?.use { stream ->
-                        BitmapFactory.decodeStream(stream, null, boundsOpts)
-                    } ?: throw IOException("Unable to open image stream")
-
-                    val rawW = boundsOpts.outWidth
-                    val rawH = boundsOpts.outHeight
-                    if (rawW <= 0 || rawH <= 0) {
-                        throw IOException("Unable to read image bounds from URI")
+                    val sharedTempDir = File(appContext.cacheDir, SHARED_TEMP_DIR_NAME)
+                    if (!sharedTempDir.exists() && !sharedTempDir.mkdirs() && !sharedTempDir.isDirectory) {
+                        throw IOException("Unable to create cache directory for URI decode")
                     }
+                    val tempFile = File(sharedTempDir, "${IMPORT_TEMP_PREFIX}${UUID.randomUUID()}.tmp")
+                    try {
+                        resolver.openInputStream(uri)?.use { input ->
+                            tempFile.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        } ?: throw IOException("Unable to open image stream")
 
-                    val sampleSize = calculateInSampleSize(rawW, rawH, maxDimensionPx)
-                    val decodeOpts =
-                        BitmapFactory.Options().apply {
-                            inSampleSize = sampleSize
-                            inPreferredConfig = Bitmap.Config.ARGB_8888
-                        }
-                    val sampled =
-                        resolver.openInputStream(uri)?.use { stream ->
-                            BitmapFactory.decodeStream(stream, null, decodeOpts)
-                        } ?: throw IOException("Unable to decode image from URI")
-
-                    var orientation = ExifInterface.ORIENTATION_NORMAL
-                    var exifCreatedAtMillis: Long? = null
-                    resolver.openInputStream(uri)?.use { stream ->
-                        val exif = ExifInterface(stream)
-                        orientation =
-                            exif.getAttributeInt(
-                                ExifInterface.TAG_ORIENTATION,
-                                ExifInterface.ORIENTATION_NORMAL,
-                            )
-                        exifCreatedAtMillis = parseExifCreatedAtMillis(exif)
+                        decodeFileInternal(
+                            file = tempFile,
+                            aspectRatio = aspectRatio,
+                            viewportAspectRatio = viewportAspectRatio,
+                            maxDimensionPx = maxDimensionPx,
+                        )
+                    } finally {
+                        tempFile.delete()
                     }
-
-                    finalizeDecodedBitmap(
-                        sampled = sampled,
-                        orientation = orientation,
-                        exifCreatedAtMillis = exifCreatedAtMillis,
-                        aspectRatio = aspectRatio,
-                        viewportAspectRatio = viewportAspectRatio,
-                        maxDimensionPx = maxDimensionPx,
-                    )
                 }
             }
+
+        private fun decodeFileInternal(
+            file: File,
+            aspectRatio: CameraAspectRatio,
+            viewportAspectRatio: Float?,
+            maxDimensionPx: Int,
+        ): DecodedBitmapResult {
+            require(maxDimensionPx > 0) { "maxDimensionPx must be positive" }
+            if (!file.isFile) {
+                throw IOException("Image file does not exist: ${file.name}")
+            }
+
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            file.inputStream().use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val rawW = boundsOpts.outWidth
+            val rawH = boundsOpts.outHeight
+            if (rawW <= 0 || rawH <= 0) {
+                throw IOException("Unable to read image bounds for ${file.name}")
+            }
+
+            val sampleSize = calculateInSampleSize(rawW, rawH, maxDimensionPx)
+            val decodeOpts =
+                BitmapFactory.Options().apply {
+                    inSampleSize = sampleSize
+                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                }
+            val sampled =
+                file.inputStream().use { stream ->
+                    BitmapFactory.decodeStream(stream, null, decodeOpts)
+                } ?: throw IOException("Unable to decode image file: ${file.name}")
+
+            var handedOffToFinalize = false
+            return try {
+                val exif = ExifInterface(file)
+                val orientation =
+                    exif.getAttributeInt(
+                        ExifInterface.TAG_ORIENTATION,
+                        ExifInterface.ORIENTATION_NORMAL,
+                    )
+                val exifCreatedAtMillis = parseExifCreatedAtMillis(exif)
+                handedOffToFinalize = true
+                finalizeDecodedBitmap(
+                    sampled = sampled,
+                    orientation = orientation,
+                    exifCreatedAtMillis = exifCreatedAtMillis,
+                    aspectRatio = aspectRatio,
+                    viewportAspectRatio = viewportAspectRatio,
+                    maxDimensionPx = maxDimensionPx,
+                )
+            } finally {
+                if (!handedOffToFinalize && !sampled.isRecycled) {
+                    sampled.recycle()
+                }
+            }
+        }
 
         override suspend fun <T> decodeFileAndWriteJpeg(
             file: File,
@@ -304,6 +304,8 @@ class DefaultBoundedBitmapDecoder
         }
 
         internal companion object {
+            private const val SHARED_TEMP_DIR_NAME = "shared"
+            private const val IMPORT_TEMP_PREFIX = ".tmp_import_"
             private val EXIF_DATE_FORMATTER: DateTimeFormatter =
                 DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 
@@ -313,8 +315,9 @@ class DefaultBoundedBitmapDecoder
                 maxDimensionPx: Int,
             ): Int {
                 var inSampleSize = 1
-                val maxSide = maxOf(rawWidth, rawHeight)
-                while (maxSide / (inSampleSize * 2) >= maxDimensionPx) {
+                val maxSide = maxOf(rawWidth, rawHeight).toLong()
+                val maxSampledSide = maxOf(maxDimensionPx.toLong(), (maxDimensionPx.toLong() * 4L) / 3L)
+                while (maxSide / inSampleSize > maxSampledSide) {
                     inSampleSize *= 2
                 }
                 return inSampleSize

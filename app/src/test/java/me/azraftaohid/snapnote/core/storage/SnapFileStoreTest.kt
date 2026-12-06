@@ -2,6 +2,7 @@ package me.azraftaohid.snapnote.core.storage
 
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
@@ -113,5 +114,42 @@ class SnapFileStoreTest {
 
         assertArrayEquals(bytes, store.resolveSnapFile(snapName).readBytes())
         assertArrayEquals(bytes, store.resolveDraftFile(copiedDraftName).readBytes())
+    }
+
+    @Test
+    fun purgeExpiredTempFiles_andPurgeExpiredSharedFiles_sweepAgedTmpFilesOnly() {
+        val store = DefaultSnapFileStore(tempFolder.root)
+        val cutoffMillis = 1_700_000_000_000L
+
+        val snapsDir = File(tempFolder.root, "snaps").apply { mkdirs() }
+        val draftsDir = File(tempFolder.root, "drafts").apply { mkdirs() }
+        val sharedDir = File(tempFolder.root, "cache/shared").apply { mkdirs() }
+
+        val agedSnapTmp = File(snapsDir, ".tmp_old_snap").apply { writeText("a") }
+        val freshSnapTmp = File(snapsDir, ".tmp_fresh_snap").apply { writeText("b") }
+        val agedDraftCaptureTmp = store.createTempCaptureFile().apply { writeText("c") }
+        val agedSharedTmp = File(sharedDir, ".tmp_old_share").apply { writeText("d") }
+        val freshSharedTmp = File(sharedDir, ".tmp_fresh_share").apply { writeText("e") }
+        val agedRegularSnap = store.writeSnapFile(store.newSnapFileName()) { it.write(byteArrayOf(1)) }
+
+        assertTrue(agedSnapTmp.setLastModified(cutoffMillis - 60_000L))
+        assertTrue(freshSnapTmp.setLastModified(cutoffMillis + 60_000L))
+        assertTrue(agedDraftCaptureTmp.setLastModified(cutoffMillis - 60_000L))
+        assertTrue(agedSharedTmp.setLastModified(cutoffMillis - 60_000L))
+        assertTrue(freshSharedTmp.setLastModified(cutoffMillis + 60_000L))
+        assertTrue(agedRegularSnap.setLastModified(cutoffMillis - 60_000L))
+
+        val purgedShared = store.purgeExpiredSharedFiles(cutoffMillis)
+        assertEquals(1, purgedShared)
+        assertFalse(agedSharedTmp.exists())
+        assertTrue(freshSharedTmp.exists())
+
+        val purgedTemps = store.purgeExpiredTempFiles(cutoffMillis)
+        assertEquals(2, purgedTemps)
+        assertFalse(agedSnapTmp.exists())
+        assertFalse(agedDraftCaptureTmp.exists())
+        assertTrue(freshSnapTmp.exists())
+        assertTrue(agedRegularSnap.exists())
+        assertTrue(draftsDir.isDirectory)
     }
 }

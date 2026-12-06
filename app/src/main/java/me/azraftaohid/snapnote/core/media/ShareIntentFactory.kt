@@ -29,31 +29,32 @@ class ShareIntentFactory
         private val clock: Clock,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) {
-        fun createShareChooserIntent(
+        suspend fun createShareChooserIntent(
             file: File,
             caption: String,
             chooserTitle: String,
-        ): Intent {
-            require(file.isFile) { "Share target file does not exist: ${file.path}" }
-            val uri =
-                FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    file,
-                )
-            val sendIntent =
-                Intent(Intent.ACTION_SEND).apply {
-                    type = MIME_TYPE_JPEG
-                    putExtra(Intent.EXTRA_STREAM, uri)
-                    putExtra(Intent.EXTRA_TEXT, caption)
+        ): Intent =
+            withContext(ioDispatcher) {
+                require(file.isFile) { "Share target file does not exist: ${file.path}" }
+                val uri =
+                    FileProvider.getUriForFile(
+                        context,
+                        "${context.packageName}.fileprovider",
+                        file,
+                    )
+                val sendIntent =
+                    Intent(Intent.ACTION_SEND).apply {
+                        type = MIME_TYPE_JPEG
+                        putExtra(Intent.EXTRA_STREAM, uri)
+                        putExtra(Intent.EXTRA_TEXT, caption)
+                        clipData = ClipData.newRawUri(caption, uri)
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                    }
+                Intent.createChooser(sendIntent, chooserTitle).apply {
                     clipData = ClipData.newRawUri(caption, uri)
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-            return Intent.createChooser(sendIntent, chooserTitle).apply {
-                clipData = ClipData.newRawUri(caption, uri)
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
-        }
 
         suspend fun purgeExpiredSharedFiles(maxAgeMillis: Long = DEFAULT_SHARED_FILE_MAX_AGE_MILLIS): AppResult<Int> =
             withContext(ioDispatcher) {

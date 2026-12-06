@@ -11,6 +11,7 @@ import me.azraftaohid.snapnote.core.common.IoDispatcher
 import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
+import me.azraftaohid.snapnote.core.rendering.FontProvider
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -23,6 +24,9 @@ class SnapNoteApp : Application() {
 
     @Inject
     lateinit var shareIntentFactory: ShareIntentFactory
+
+    @Inject
+    lateinit var fontProvider: FontProvider
 
     @Inject
     @ApplicationScope
@@ -50,6 +54,9 @@ class SnapNoteApp : Application() {
                     .penaltyLog()
                     .build(),
             )
+        }
+        appScope.launch(ioDispatcher) {
+            fontProvider.preloadAll()
         }
         appScope.launch(ioDispatcher) {
             snapRepository.runStartupMaintenance()

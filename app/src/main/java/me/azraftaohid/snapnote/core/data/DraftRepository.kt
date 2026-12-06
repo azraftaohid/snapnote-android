@@ -16,7 +16,11 @@ interface DraftRepository {
         initialAnnotations: AnnotationDoc = AnnotationDoc(),
     ): AppResult<Draft>
 
-    suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft>
+    suspend fun createDraftFromSnap(
+        snap: Snap,
+        draftId: String? = null,
+        initialAnnotations: AnnotationDoc = snap.annotations,
+    ): AppResult<Draft>
 
     suspend fun getDraft(draftId: String): AppResult<Draft?>
 

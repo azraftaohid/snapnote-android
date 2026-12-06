@@ -30,7 +30,9 @@ import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -259,6 +261,25 @@ class CameraScreenTest {
             .assertIsDisplayed()
             .assertTouchSizeAtLeast(48.dp)
         composeTestRule.onNodeWithText("Open Settings").assertIsDisplayed()
+    }
+
+    @Test
+    fun coldStart_withPersistedWideAspectRatio_bindsCameraOnceWithWideBucket() {
+        runBlocking {
+            settingsRepository.updateCameraAspectRatio(CameraAspectRatio.RATIO_16_9)
+        }
+        fakeCameraController.reset()
+
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+        }
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, fakeCameraController.bindRequests.size)
+        assertEquals(CameraSensorBucket.WIDE_16_9, fakeCameraController.bindRequests.single().sensorBucket)
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

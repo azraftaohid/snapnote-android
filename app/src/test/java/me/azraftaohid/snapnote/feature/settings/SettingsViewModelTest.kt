@@ -139,6 +139,14 @@ class SettingsViewModelTest {
             advanceUntilIdle()
 
             assertEquals(SettingsSnackbarEvent.UPDATE_FAILED, viewModel.uiState.value.snackbarEvent)
+            assertEquals(1, viewModel.uiState.value.writeFailureCount)
+
+            viewModel.onSnackbarHandled()
+            fakeSettingsRepo.failNextWrite = true
+            viewModel.onChangeDefaultBrushWidth(18f)
+            advanceUntilIdle()
+            assertEquals(SettingsSnackbarEvent.UPDATE_FAILED, viewModel.uiState.value.snackbarEvent)
+            assertEquals(2, viewModel.uiState.value.writeFailureCount)
 
             viewModel.onSnackbarHandled()
             fakeSnapRepo.failClearAll = true

@@ -19,3 +19,8 @@
 # If you keep the line number information, uncomment this to
 # hide the original source file name.
 -renamesourcefileattribute SourceFile
+
+# Preserve Navigation 3 NavKey class names across R8 release builds.
+# navigation3-runtime's NavKeySerializer serializes class names into saved state and restores them
+# via Class.forName(); obfuscated names would throw ClassNotFoundException across app updates.
+-keepnames class me.azraftaohid.snapnote.navigation.* implements androidx.navigation3.runtime.NavKey

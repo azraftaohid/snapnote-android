@@ -1,9 +1,11 @@
 package me.azraftaohid.snapnote.feature.captures
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
@@ -44,6 +46,8 @@ import java.io.OutputStream
 import java.util.Locale
 import java.util.TimeZone
 import java.util.UUID
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
@@ -255,6 +259,84 @@ class CapturesViewModelTest {
             assertEquals(CapturesSnackbarEvent.OPEN_SNAP_FAILED, vm.uiState.value.snackbarEvent)
         }
 
+    @Test
+    fun rapidDeleteUndoCommitSequence_executesInStrictFifoOrder() =
+        runTest(testDispatcher) {
+            val snap1 = seedSnap(id = "fifo-1", caption = "One")
+            val snap2 = seedSnap(id = "fifo-2", caption = "Two")
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            // Enqueue multiple commands synchronously before IO executes any of them
+            vm.onRequestDeleteSnap(snap1.id)
+            vm.onUndoDelete()
+            vm.onRequestDeleteSnap(snap1.id)
+            vm.onRequestDeleteSnap(snap2.id)
+            vm.onCommitDelete()
+            advanceUntilIdle()
+
+            assertEquals(
+                listOf(
+                    "mark:fifo-1",
+                    "undo:fifo-1",
+                    "mark:fifo-1",
+                    "finalize:fifo-1",
+                    "mark:fifo-2",
+                    "finalize:fifo-2",
+                ),
+                snapRepository.deleteOpLog,
+            )
+        }
+
+    @Test
+    fun snapsCollection_mapsFilesAndTimestampsOnIoDispatcher() =
+        runTest(testDispatcher) {
+            seedSnap(id = "io-map-1", caption = "Mapped Off Main")
+            val ioDispatches = AtomicInteger(0)
+            val trackingIoDispatcher =
+                object : CoroutineDispatcher() {
+                    override fun dispatch(
+                        context: CoroutineContext,
+                        block: Runnable,
+                    ) {
+                        ioDispatches.incrementAndGet()
+                        testDispatcher.dispatch(context, block)
+                    }
+                }
+            val vm =
+                CapturesViewModel(
+                    snapRepository = snapRepository,
+                    draftRepository = draftRepository,
+                    snapFileStore = fileStore,
+                    timestampFormatter = timestampFormatter,
+                    ioDispatcher = trackingIoDispatcher,
+                    appScope = appScope,
+                )
+            advanceUntilIdle()
+
+            assertEquals(1, vm.uiState.value.snaps.size)
+            assertTrue("Expected card mapping to run on ioDispatcher", ioDispatches.get() > 0)
+        }
+
+    @Test
+    fun openSnap_cancelledByScreenCloseAfterDraftCreated_deletesOrphanDraft() =
+        runTest(testDispatcher) {
+            val snap = seedSnap(id = "snap-cancel-close", caption = "Cancel Close")
+            val vm = createViewModel()
+            advanceUntilIdle()
+
+            draftRepository.onBeforeReturn = {
+                vm.onScreenClosed()
+            }
+            vm.onOpenSnap(snap.id)
+            advanceUntilIdle()
+            draftRepository.onBeforeReturn = null
+
+            assertNull(vm.uiState.value.pendingOpenStudio)
+            assertNull(vm.uiState.value.openingSnapId)
+            assertEquals(1, draftRepository.deletedDraftIds.size)
+        }
+
     private class FakeCapturesSnapRepository : SnapRepository {
         private val snapsById = linkedMapOf<String, Snap>()
         private val pendingDeletedIds = mutableSetOf<String>()
@@ -265,6 +347,7 @@ class CapturesViewModelTest {
         val markedPendingDeletes = mutableListOf<String>()
         val undonePendingDeletes = mutableListOf<String>()
         val finalizedDeletes = mutableListOf<String>()
+        val deleteOpLog = mutableListOf<String>()
 
         fun addSnap(snap: Snap) {
             snapsById[snap.id] = snap
@@ -302,6 +385,7 @@ class CapturesViewModelTest {
         }
 
         override suspend fun markPendingDelete(snapId: String): AppResult<Unit> {
+            deleteOpLog += "mark:$snapId"
             markedPendingDeletes += snapId
             pendingDeletedIds += snapId
             emitActive()
@@ -309,6 +393,7 @@ class CapturesViewModelTest {
         }
 
         override suspend fun undoPendingDelete(snapId: String): AppResult<Unit> {
+            deleteOpLog += "undo:$snapId"
             undonePendingDeletes += snapId
             pendingDeletedIds -= snapId
             emitActive()
@@ -316,6 +401,7 @@ class CapturesViewModelTest {
         }
 
         override suspend fun finalizePendingDelete(snapId: String): AppResult<Unit> {
+            deleteOpLog += "finalize:$snapId"
             finalizedDeletes += snapId
             pendingDeletedIds -= snapId
             snapsById.remove(snapId)
@@ -356,19 +442,23 @@ class CapturesViewModelTest {
             return AppResult.Error(UnsupportedOperationException())
         }
 
-        override suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft> {
+        override suspend fun createDraftFromSnap(
+            snap: Snap,
+            draftId: String?,
+            initialAnnotations: AnnotationDoc,
+        ): AppResult<Draft> {
             createDraftGate?.await()
             onBeforeReturn?.invoke()
             val draft =
                 Draft(
-                    id = "draft-${UUID.randomUUID()}",
+                    id = draftId ?: "draft-${UUID.randomUUID()}",
                     snapId = snap.id,
                     baseFile = snap.baseFile,
                     createdAtMillis = snap.createdAtMillis,
                     updatedAtMillis = snap.updatedAtMillis,
                     width = snap.width,
                     height = snap.height,
-                    annotations = snap.annotations,
+                    annotations = initialAnnotations,
                 )
             return AppResult.Success(draft)
         }

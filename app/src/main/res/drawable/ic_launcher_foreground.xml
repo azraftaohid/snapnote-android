@@ -1,8 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item
-        android:width="66dp"
-        android:height="66dp"
-        android:drawable="@drawable/img_app_logo_1794589157429"
-        android:gravity="center" />
-</layer-list>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Subtle obsidian lens fill inside the outer shutter ring -->
+    <path
+        android:fillColor="#FF161922"
+        android:pathData="M54,39 A15,15 0 1,0 54,69 A15,15 0 1,0 54,39 Z" />
+
+    <!-- Top-left viewfinder bracket -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M27,41 L27,30 Q27,27 30,27 L41,27"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+
+    <!-- Top-right viewfinder bracket -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M67,27 L78,27 Q81,27 81,30 L81,41"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+
+    <!-- Bottom-left viewfinder bracket -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M27,67 L27,78 Q27,81 30,81 L41,81"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+
+    <!-- Bottom-right viewfinder bracket -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M67,81 L78,81 Q81,81 81,78 L81,67"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.8" />
+
+    <!-- Outer shutter ring (ShutterAmber) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,39 A15,15 0 1,0 54,69 A15,15 0 1,0 54,39 Z"
+        android:strokeColor="#FFFF8A2B"
+        android:strokeWidth="4.8" />
+
+    <!-- Inner shutter core dot (ShutterAmberBright) -->
+    <path
+        android:fillColor="#FFFFA959"
+        android:pathData="M54,48 A6,6 0 1,0 54,60 A6,6 0 1,0 54,48 Z" />
+
+    <!-- Diagonal annotation brush stroke (StudioCyan) -->
+    <path
+        android:fillColor="#FF38BDF8"
+        android:pathData="M45,88 C55,75 68,60 85,43 C86,42 87,43 85.5,45 C72,62 60,77 50,89 C47,91 44,90 45,88 Z" />
+</vector>

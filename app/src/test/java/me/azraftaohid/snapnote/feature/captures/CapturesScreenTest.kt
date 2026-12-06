@@ -100,7 +100,6 @@ class CapturesScreenTest {
         clearFileProviderCache()
         hiltRule.inject()
         fakeCameraController.reset()
-        var configName = ""
         runBlocking {
             snapRepository.clearAllSnaps()
         }
@@ -109,7 +108,6 @@ class CapturesScreenTest {
     @After
     fun tearDown() {
         fakeCameraController.reset()
-        var configName = ""
         runBlocking {
             snapRepository.clearAllSnaps()
         }
@@ -155,6 +153,17 @@ class CapturesScreenTest {
     private fun openCapturesFromCamera() {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
+        composeTestRule.waitForIdle()
+    }
+
+    private fun waitForSnapCard(snapId: String) {
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_snap_card_$snapId").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.waitForIdle()
     }
 
@@ -255,16 +264,10 @@ class CapturesScreenTest {
     fun captures_survivesRecreate_preservingList() {
         val snap = seedSnap(caption = "Recreate Card")
         openCapturesFromCamera()
-        composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
+        waitForSnapCard(snap.id)
 
         composeTestRule.activityRule.scenario.recreate()
-        composeTestRule.waitUntil(timeoutMillis = 5_000) {
-            Shadows.shadowOf(Looper.getMainLooper()).idle()
-            runCatching {
-                composeTestRule.onNodeWithTag("saved_snap_card_${snap.id}").assertIsDisplayed()
-                true
-            }.getOrDefault(false)
-        }
+        waitForSnapCard(snap.id)
         composeTestRule.onNodeWithText("1 SAVED PHOTO").assertIsDisplayed()
     }
 
@@ -280,6 +283,7 @@ class CapturesScreenTest {
             }
 
         openCapturesFromCamera()
+        waitForSnapCard(snap.id)
         composeTestRule.onNodeWithTag("share_snap_card_${snap.id}").assertIsDisplayed().performClick()
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
@@ -312,6 +316,7 @@ class CapturesScreenTest {
             }
         }
         composeTestRule.waitForIdle()
+        waitForSnapCard(snap.id)
         composeTestRule.onNodeWithTag("share_snap_card_${snap.id}").assertIsDisplayed().performClick()
 
         composeTestRule.waitUntil(timeoutMillis = 5_000) {
@@ -327,6 +332,81 @@ class CapturesScreenTest {
         val currentSnaps = runBlocking { snapRepository.snaps.first() }
         assertEquals(1, currentSnaps.size)
         assertEquals(initialRenderFile, currentSnaps.single().renderFile)
+    }
+
+    @Test
+    fun transientErrorSnackbar_doesNotPreemptDeleteUndoOrPrematurelyCommitDelete() {
+        val toDelete = seedSnap(caption = "Keep Via Undo")
+        val shareFailTarget = seedSnap(caption = "Share Fails")
+
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            val failingContext: Context =
+                object : ContextWrapper(activity) {
+                    override fun startActivity(intent: Intent?) = throw ActivityNotFoundException("No share target")
+                }
+            activity.setContent {
+                SnapNoteTheme {
+                    CompositionLocalProvider(LocalContext provides failingContext) {
+                        CapturesRoute(
+                            listState = rememberLazyListState(),
+                            shareIntentFactory = shareIntentFactory,
+                            onNavigateBack = {},
+                            onOpenStudio = { _, _ -> },
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_snap_card_${toDelete.id}").assertIsDisplayed()
+                composeTestRule.onNodeWithTag("saved_snap_card_${shareFailTarget.id}").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // 1. Delete first snap -> Undo snackbar appears
+        composeTestRule.onNodeWithTag("delete_snap_card_${toDelete.id}").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithText("UNDO").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // 2. Trigger a transient share error snackbar while Undo is active
+        composeTestRule.onNodeWithTag("share_snap_card_${shareFailTarget.id}").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule
+                    .onNodeWithText("Couldn't share photo. No compatible app found.")
+                    .assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        // 3. Undo snackbar must still be visible and functional (not preempted!)
+        composeTestRule.onNodeWithText("UNDO").assertIsDisplayed().performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("saved_snap_card_${toDelete.id}").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        val remainingIds =
+            runBlocking {
+                snapRepository.snaps
+                    .first()
+                    .map { it.id }
+                    .toSet()
+            }
+        assertTrue("Undone snap must remain in repository", toDelete.id in remainingIds)
+        assertTrue(shareFailTarget.id in remainingIds)
     }
 
     private fun clearFileProviderCache() {

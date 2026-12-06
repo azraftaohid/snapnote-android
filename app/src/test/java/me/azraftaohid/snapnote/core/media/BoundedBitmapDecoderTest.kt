@@ -1,11 +1,16 @@
 package me.azraftaohid.snapnote.core.media
 
+import android.content.ContentProvider
+import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.net.Uri
+import android.os.ParcelFileDescriptor
 import androidx.exifinterface.media.ExifInterface
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -26,6 +31,7 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
@@ -33,6 +39,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -217,6 +224,63 @@ class BoundedBitmapDecoderTest {
             assertTrue(corruptResult is AppResult.Error)
         }
 
+    @Test
+    fun calculateInSampleSize_avoids12MpMemoryPeakAndPreserves2048pxImages() {
+        assertEquals(1, DefaultBoundedBitmapDecoder.calculateInSampleSize(2048, 1536, 2048))
+        assertEquals(2, DefaultBoundedBitmapDecoder.calculateInSampleSize(4032, 3024, 2048))
+        assertEquals(2, DefaultBoundedBitmapDecoder.calculateInSampleSize(4000, 3000, 2048))
+        assertEquals(4, DefaultBoundedBitmapDecoder.calculateInSampleSize(8000, 6000, 2048))
+    }
+
+    @Test
+    fun decodeUri_opensContentUriOnlyOnce_appliesExifAndCleansTempFile() =
+        runBlocking {
+            val sourceJpeg = createSolidJpeg(width = 320, height = 200, name = "single_open_source.jpg")
+            ExifInterface(sourceJpeg).apply {
+                setAttribute(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_ROTATE_90.toString())
+                setAttribute(ExifInterface.TAG_DATETIME_ORIGINAL, "2026:07:15 14:30:45")
+                setAttribute(ExifInterface.TAG_OFFSET_TIME_ORIGINAL, "+00:00")
+                saveAttributes()
+            }
+
+            val authority = "me.azraftaohid.snapnote.test.countingprovider"
+            val provider =
+                Robolectric
+                    .buildContentProvider(CountingImageContentProvider::class.java)
+                    .create(authority)
+                    .get()
+            provider.backingFile = sourceJpeg
+
+            val sharedDir = File(context.cacheDir, "shared")
+            val beforeFiles =
+                sharedDir
+                    .listFiles()
+                    ?.map { it.name }
+                    .orEmpty()
+                    .toSet()
+
+            val uriString = "content://$authority/photo.jpg"
+            val result = decoder.decodeUri(uriString, CameraAspectRatio.FULL)
+            assertTrue("Expected decodeUri success, got $result", result is AppResult.Success)
+            val decoded = (result as AppResult.Success).value
+            try {
+                assertEquals("Content URI must be opened exactly once", 1, provider.openCount.get())
+                assertEquals(200, decoded.width)
+                assertEquals(320, decoded.height)
+                assertNotNull(decoded.exifCreatedAtMillis)
+            } finally {
+                decoded.bitmap.recycle()
+            }
+
+            val afterFiles =
+                sharedDir
+                    .listFiles()
+                    ?.map { it.name }
+                    .orEmpty()
+                    .toSet()
+            assertEquals("Temporary import file must be deleted after decodeUri", beforeFiles, afterFiles)
+        }
+
     private fun createSolidJpeg(
         width: Int,
         height: Int,
@@ -233,5 +297,49 @@ class BoundedBitmapDecoderTest {
             bitmap.recycle()
         }
         return file
+    }
+
+    private class CountingImageContentProvider : ContentProvider() {
+        var backingFile: File? = null
+        val openCount = AtomicInteger(0)
+
+        override fun onCreate(): Boolean = true
+
+        override fun openFile(
+            uri: Uri,
+            mode: String,
+        ): ParcelFileDescriptor {
+            openCount.incrementAndGet()
+            val file = requireNotNull(backingFile)
+            return ParcelFileDescriptor.open(file, ParcelFileDescriptor.MODE_READ_ONLY)
+        }
+
+        override fun query(
+            uri: Uri,
+            projection: Array<out String>?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+            sortOrder: String?,
+        ): Cursor? = null
+
+        override fun getType(uri: Uri): String = "image/jpeg"
+
+        override fun insert(
+            uri: Uri,
+            values: ContentValues?,
+        ): Uri? = null
+
+        override fun delete(
+            uri: Uri,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+        ): Int = 0
+
+        override fun update(
+            uri: Uri,
+            values: ContentValues?,
+            selection: String?,
+            selectionArgs: Array<out String>?,
+        ): Int = 0
     }
 }

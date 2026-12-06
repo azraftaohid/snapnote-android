@@ -5,7 +5,6 @@ import android.app.Application
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Looper
-import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.semantics.Role
@@ -25,27 +24,43 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.core.app.ApplicationProvider
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
+import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.common.ApplicationScope
+import me.azraftaohid.snapnote.core.common.IoDispatcher
 import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.LocalFontProvider
 import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
+import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
+import me.azraftaohid.snapnote.core.media.MediaStoreExporter
+import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
+import me.azraftaohid.snapnote.core.rendering.SnapCaptionFormatter
+import me.azraftaohid.snapnote.core.rendering.TimestampFormatter
+import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import me.azraftaohid.snapnote.feature.camera.CameraBindState
 import me.azraftaohid.snapnote.feature.camera.FakeCameraSessionController
+import me.azraftaohid.snapnote.navigation.StudioKey
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -59,6 +74,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.OutputStream
 import javax.inject.Inject
 
 @HiltAndroidTest
@@ -98,6 +114,32 @@ class StudioScreenTest {
 
     @Inject
     lateinit var fontProvider: FontProvider
+
+    @Inject
+    lateinit var snapFileStore: SnapFileStore
+
+    @Inject
+    lateinit var boundedBitmapDecoder: BoundedBitmapDecoder
+
+    @Inject
+    lateinit var mediaStoreExporter: MediaStoreExporter
+
+    @Inject
+    lateinit var timestampFormatter: TimestampFormatter
+
+    @Inject
+    lateinit var snapCaptionFormatter: SnapCaptionFormatter
+
+    @Inject
+    lateinit var shareIntentFactory: ShareIntentFactory
+
+    @Inject
+    @IoDispatcher
+    lateinit var ioDispatcher: CoroutineDispatcher
+
+    @Inject
+    @ApplicationScope
+    lateinit var appScope: CoroutineScope
 
     @Before
     fun setUp() {
@@ -181,64 +223,107 @@ class StudioScreenTest {
 
     @Test
     fun backHandler_isBlockedWhileSaving_andControlsAreDisabled() {
-        var backTriggered = false
-        var retakeTriggered = false
-        val bitmap = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.DKGRAY) }
+        val draft =
+            runBlocking {
+                val bmp = Bitmap.createBitmap(300, 400, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.DKGRAY) }
+                try {
+                    val created =
+                        draftRepository.createDraft(
+                            baseFileWriter = { out -> bmp.compress(Bitmap.CompressFormat.JPEG, 90, out) },
+                            width = 300,
+                            height = 400,
+                        )
+                    (created as AppResult.Success).value
+                } finally {
+                    bmp.recycle()
+                }
+            }
+
+        val saveGate = CompletableDeferred<Unit>()
+        val gatingSnapRepository =
+            object : SnapRepository by snapRepository {
+                override suspend fun saveSnap(
+                    snapId: String?,
+                    baseFileWriter: ((OutputStream) -> Unit)?,
+                    existingBaseFile: String?,
+                    renderFileWriter: (OutputStream) -> Unit,
+                    width: Int,
+                    height: Int,
+                    caption: String,
+                    annotations: AnnotationDoc,
+                    galleryUri: String?,
+                    createdAtMillis: Long?,
+                ): AppResult<Snap> {
+                    saveGate.await()
+                    return snapRepository.saveSnap(
+                        snapId = snapId,
+                        baseFileWriter = baseFileWriter,
+                        existingBaseFile = existingBaseFile,
+                        renderFileWriter = renderFileWriter,
+                        width = width,
+                        height = height,
+                        caption = caption,
+                        annotations = annotations,
+                        galleryUri = galleryUri,
+                        createdAtMillis = createdAtMillis,
+                    )
+                }
+            }
+
+        val studioKey = StudioKey(draftId = draft.id)
+        val realViewModel =
+            StudioViewModel(
+                key = studioKey,
+                savedStateHandle = SavedStateHandle(),
+                draftRepository = draftRepository,
+                snapRepository = gatingSnapRepository,
+                settingsRepository = settingsRepository,
+                snapFileStore = snapFileStore,
+                boundedBitmapDecoder = boundedBitmapDecoder,
+                mediaStoreExporter = mediaStoreExporter,
+                annotationRenderer = annotationRenderer,
+                timestampFormatter = timestampFormatter,
+                snapCaptionFormatter = snapCaptionFormatter,
+                ioDispatcher = ioDispatcher,
+                appScope = appScope,
+            )
+
+        var navigatedBack = false
+        var navigatedToCamera = false
 
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 CompositionLocalProvider(LocalFontProvider provides fontProvider) {
                     SnapNoteTheme {
-                        BackHandler(enabled = true) {
-                            // StudioRoute blocks back while isSaving; simulate exact guard
-                        }
-                        StudioScreen(
-                            uiState =
-                                StudioUiState(
-                                    draftId = "saving-draft",
-                                    baseBitmap = bitmap,
-                                    isLoading = false,
-                                    isSaving = true,
-                                    activeTool = ActiveAnnotationTool.TEXT,
-                                ),
+                        StudioRoute(
+                            key = studioKey,
                             annotationRenderer = annotationRenderer,
                             fontProvider = fontProvider,
-                            onRetake = { retakeTriggered = true },
-                            onSelectTool = {},
-                            onAddNewTextAt = { _, _ -> },
-                            onFocusTextOverlay = {},
-                            onUpdateActiveText = {},
-                            onFinishTextEditing = {},
-                            onDeleteTextOverlay = {},
-                            onBeginTextTransform = {},
-                            onMoveTextOverlay = { _, _, _ -> },
-                            onScaleTextOverlay = { _, _ -> },
-                            onUpdateTextDragState = { _, _ -> },
-                            onCompleteTextDrag = {},
-                            onCancelTextDrag = {},
-                            onSelectTextColor = {},
-                            onSelectTextBgStyle = {},
-                            onSelectTextFont = {},
-                            onChangeTextSize = {},
-                            onTextSizeChangeFinished = {},
-                            onSelectBrushType = {},
-                            onSelectBrushColor = {},
-                            onChangeBrushWidth = {},
-                            onAddSketchStroke = { _, _, _ -> },
-                            onUndo = {},
-                            onRedo = {},
-                            onClearAll = {},
-                            onSaveSnap = {},
-                            onShareSnap = {},
+                            shareIntentFactory = shareIntentFactory,
+                            onNavigateBack = { navigatedBack = true },
+                            onNavigateToCamera = { navigatedToCamera = true },
                             onOpenSettings = {},
-                            onDismissSavedBanner = {},
-                            onKeepEditing = {},
-                            onConfirmDiscard = {},
-                            onSnackbarHandled = {},
+                            onSnapSaved = {},
+                            viewModel = realViewModel,
                         )
                     }
                 }
             }
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.waitForIdle()
+
+        // Trigger real Save via UI -> holds in isSaving = true on saveGate
+        composeTestRule.onNodeWithTag("save_snap_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            realViewModel.uiState.value.isSaving
         }
         composeTestRule.waitForIdle()
 
@@ -253,14 +338,76 @@ class StudioScreenTest {
             .assertContentDescriptionEquals("Save & Export")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Saving photo"))
 
+        // Real StudioRoute BackHandler MUST block system Back while isSaving
         composeTestRule.runOnUiThread {
             composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
         }
         composeTestRule.waitForIdle()
-        assertFalse(backTriggered)
-        assertFalse(retakeTriggered)
+        assertFalse(navigatedBack)
+        assertFalse(navigatedToCamera)
         composeTestRule.onNodeWithTag("captured_frame_canvas").assertIsDisplayed()
-        bitmap.recycle()
+
+        // Complete Save -> clean Back now pops cleanly via StudioRoute BackHandler
+        saveGate.complete(Unit)
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            !realViewModel.uiState.value.isSaving
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.runOnUiThread {
+            composeTestRule.activity.onBackPressedDispatcher.onBackPressed()
+        }
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            navigatedBack
+        }
+        assertTrue(navigatedBack)
+        assertFalse(navigatedToCamera)
+    }
+
+    @Test
+    fun imeCanvasOffsetAndActionRowClamping_keepLowerAndEdgeBadgesAccessible() {
+        // When IME shrinks stage height from 600 to 260, a lower-half badge shifts photo upward
+        val lowerBadgeOffset =
+            computeImeCanvasOffsetYPx(
+                stageHeightPx = 260f,
+                imageHeightPx = 600f,
+                activeBadgeCenterYPx = 510f,
+                imeBottomPx = 340,
+                isDragging = false,
+            )
+        assertTrue("Expected upward canvas pan (< 0) for lower-half badge, was $lowerBadgeOffset", lowerBadgeOffset < -100f)
+
+        // When IME is closed, offset returns to 0
+        assertEquals(
+            0f,
+            computeImeCanvasOffsetYPx(
+                stageHeightPx = 600f,
+                imageHeightPx = 600f,
+                activeBadgeCenterYPx = 510f,
+                imeBottomPx = 0,
+                isDragging = false,
+            ),
+            0.01f,
+        )
+
+        // Action row for a bottom-right edge badge clamps inside image bounds and flips above badge
+        val edgeOffset =
+            computeActionRowOffset(
+                centerXPx = 390f,
+                centerYPx = 485f,
+                badgeSize = IntSize(120, 48),
+                actionRowSize = IntSize(140, 48),
+                imageWidthPx = 400f,
+                imageHeightPx = 500f,
+                gapPx = 4f,
+                edgeMarginPx = 6f,
+            )
+        assertTrue("Action row x (${edgeOffset.x}) must stay within left bound", edgeOffset.x >= 6)
+        assertTrue("Action row right (${edgeOffset.x + 140}) must stay within image width", edgeOffset.x + 140 <= 394)
+        assertTrue("Action row y (${edgeOffset.y}) must flip above bottom badge", edgeOffset.y < 485 - 24)
+        assertTrue("Action row bottom (${edgeOffset.y + 48}) must stay within image height", edgeOffset.y + 48 <= 494)
     }
 
     @Test

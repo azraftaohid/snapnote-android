@@ -1,10 +1,6 @@
 package me.azraftaohid.snapnote.feature.camera
 
 import android.content.Context
-import android.hardware.display.DisplayManager
-import android.os.Handler
-import android.os.Looper
-import android.util.Size
 import android.view.Surface
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -13,9 +9,6 @@ import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.Preview
 import androidx.camera.core.ZoomState
-import androidx.camera.core.resolutionselector.AspectRatioStrategy
-import androidx.camera.core.resolutionselector.ResolutionSelector
-import androidx.camera.core.resolutionselector.ResolutionStrategy
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.lifecycle.awaitInstance
 import androidx.camera.view.PreviewView
@@ -29,13 +22,8 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.suspendCancellableCoroutine
 import me.azraftaohid.snapnote.core.common.AppResult
-import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
 import java.io.File
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.coroutines.resume
@@ -44,7 +32,6 @@ import kotlin.coroutines.resume
 class CameraXSessionController
     @Inject
     constructor() : CameraSessionController {
-        private val mainHandler = Handler(Looper.getMainLooper())
         private val _sessionState = MutableStateFlow(CameraSessionSnapshot())
         override val sessionState: StateFlow<CameraSessionSnapshot> = _sessionState.asStateFlow()
 
@@ -62,8 +49,11 @@ class CameraXSessionController
         private var observedZoomLiveData: LiveData<ZoomState>? = null
         private var zoomObserver: Observer<ZoomState>? = null
 
-        private var displayManager: DisplayManager? = null
-        private var displayListener: DisplayManager.DisplayListener? = null
+        private val rotationWatcher =
+            DisplayRotationWatcher { rotation ->
+                activeImageCapture?.targetRotation = rotation
+                activePreview?.targetRotation = rotation
+            }
 
         private var captureExecutorHandle: CaptureExecutorHandle? = null
 
@@ -127,31 +117,14 @@ class CameraXSessionController
 
                 cleanupActiveCamera(resetBindState = false)
 
-                val displayRotation = previewView.display?.rotation ?: Surface.ROTATION_0
-                val aspectStrategy =
-                    when (request.sensorBucket) {
-                        CameraSensorBucket.WIDE_16_9 -> AspectRatioStrategy.RATIO_16_9_FALLBACK_AUTO_STRATEGY
-                        CameraSensorBucket.STANDARD_4_3 -> AspectRatioStrategy.RATIO_4_3_FALLBACK_AUTO_STRATEGY
-                    }
-                val resolutionStrategy =
-                    ResolutionStrategy(
-                        Size(
-                            BoundedBitmapDecoder.MAX_EDIT_DIMENSION_PX,
-                            BoundedBitmapDecoder.MAX_EDIT_DIMENSION_PX,
-                        ),
-                        ResolutionStrategy.FALLBACK_RULE_CLOSEST_HIGHER_THEN_LOWER,
-                    )
-                val resolutionSelector =
-                    ResolutionSelector
-                        .Builder()
-                        .setAspectRatioStrategy(aspectStrategy)
-                        .setResolutionStrategy(resolutionStrategy)
-                        .build()
+                val displayRotation = rotationWatcher.resolveDisplayRotation(context, previewView)
+                val (previewResolutionSelector, captureResolutionSelector) =
+                    buildCameraResolutionSelectors(request.sensorBucket)
 
                 val preview =
                     Preview
                         .Builder()
-                        .setResolutionSelector(resolutionSelector)
+                        .setResolutionSelector(previewResolutionSelector)
                         .setTargetRotation(displayRotation)
                         .build()
                         .also { it.surfaceProvider = previewView.surfaceProvider }
@@ -159,7 +132,7 @@ class CameraXSessionController
                 val imageCapture =
                     ImageCapture
                         .Builder()
-                        .setResolutionSelector(resolutionSelector)
+                        .setResolutionSelector(captureResolutionSelector)
                         .setFlashMode(ImageCapture.FLASH_MODE_OFF)
                         .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setTargetRotation(displayRotation)
@@ -195,7 +168,7 @@ class CameraXSessionController
                 activeHasFlashUnit = hasFlashUnit
                 captureExecutorHandle = CaptureExecutorHandle()
 
-                registerDisplayListener(context, previewView)
+                rotationWatcher.register(context, previewView)
                 observeZoomState(boundCamera, request.requestedZoomRatio)
 
                 _sessionState.update {
@@ -281,7 +254,10 @@ class CameraXSessionController
                 return AppResult.Error(IllegalStateException("Camera session is closing"))
             }
 
-            val rotation = attachedPreviewView?.display?.rotation ?: Surface.ROTATION_0
+            val rotation =
+                appContext?.let { ctx ->
+                    attachedPreviewView?.let { rotationWatcher.resolveDisplayRotation(ctx, it) }
+                } ?: attachedPreviewView?.display?.rotation ?: Surface.ROTATION_0
             imageCapture.targetRotation = rotation
             imageCapture.flashMode =
                 if (activeHasFlashUnit) {
@@ -386,45 +362,9 @@ class CameraXSessionController
             zoomObserver = null
         }
 
-        private fun registerDisplayListener(
-            context: Context,
-            previewView: PreviewView,
-        ) {
-            unregisterDisplayListener()
-            val manager = context.getSystemService(DisplayManager::class.java) ?: return
-            val listener =
-                object : DisplayManager.DisplayListener {
-                    override fun onDisplayAdded(displayId: Int) = Unit
-
-                    override fun onDisplayRemoved(displayId: Int) = Unit
-
-                    override fun onDisplayChanged(displayId: Int) {
-                        val currentDisplay = previewView.display ?: return
-                        if (currentDisplay.displayId == displayId) {
-                            val rotation = currentDisplay.rotation
-                            activeImageCapture?.targetRotation = rotation
-                            activePreview?.targetRotation = rotation
-                        }
-                    }
-                }
-            displayManager = manager
-            displayListener = listener
-            manager.registerDisplayListener(listener, mainHandler)
-        }
-
-        private fun unregisterDisplayListener() {
-            val manager = displayManager
-            val listener = displayListener
-            if (manager != null && listener != null) {
-                runCatching { manager.unregisterDisplayListener(listener) }
-            }
-            displayManager = null
-            displayListener = null
-        }
-
         private fun cleanupActiveCamera(resetBindState: Boolean) {
             removeZoomObserver()
-            unregisterDisplayListener()
+            rotationWatcher.unregister()
             runCatching { cameraProvider?.unbindAll() }
             activeCamera = null
             activePreview = null
@@ -442,45 +382,4 @@ class CameraXSessionController
                 }
             }
         }
-
-        private class CaptureExecutorHandle {
-            val executor: ExecutorService = Executors.newSingleThreadExecutor()
-            private val inFlightCount = AtomicInteger(0)
-            private val shutdownRequested = AtomicBoolean(false)
-
-            fun tryAcquireCapture(): Boolean {
-                if (shutdownRequested.get()) return false
-                inFlightCount.incrementAndGet()
-                if (shutdownRequested.get()) {
-                    releaseCapture()
-                    return false
-                }
-                return true
-            }
-
-            fun releaseCapture() {
-                if (inFlightCount.decrementAndGet() == 0 && shutdownRequested.get()) {
-                    executor.shutdown()
-                }
-            }
-
-            fun requestShutdownAfterInFlight() {
-                if (shutdownRequested.compareAndSet(false, true) && inFlightCount.get() == 0) {
-                    executor.shutdown()
-                }
-            }
-        }
-    }
-
-private fun CameraLensFacing.toCameraX(): Int =
-    when (this) {
-        CameraLensFacing.BACK -> CameraSelector.LENS_FACING_BACK
-        CameraLensFacing.FRONT -> CameraSelector.LENS_FACING_FRONT
-    }
-
-private fun CameraFlashMode.toCameraX(): Int =
-    when (this) {
-        CameraFlashMode.OFF -> ImageCapture.FLASH_MODE_OFF
-        CameraFlashMode.ON -> ImageCapture.FLASH_MODE_ON
-        CameraFlashMode.AUTO -> ImageCapture.FLASH_MODE_AUTO
     }

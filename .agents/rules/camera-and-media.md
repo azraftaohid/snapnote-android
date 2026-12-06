@@ -7,6 +7,7 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
 ## Bitmap Budget & Bounded Persistence (C-1, C-2, H-10, M-6)
 - Every decode goes through `core.media.BoundedBitmapDecoder` on `@IoDispatcher`: bounds pass → power-of-2
   `inSampleSize` → EXIF transform (never re-mirroring front lens) → active aspect crop (`4:3`, `16:9`, `1:1`, `FULL`)
+  for camera captures (gallery imports preserve native aspect ratio via `FULL` / no aspect crop)
   → exact downscale to longest side ≤ `MAX_EDIT_DIMENSION_PX` (2048, one constant) → recycle intermediates `!==` result.
 - After capture or import, save *that* bounded JPEG as the draft/base file in `filesDir/drafts/<uuid>.jpg` and delete
   any raw temp capture file. Never persist raw 12–50 MP sensor files.
@@ -30,7 +31,9 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
   `OnImageSavedCallback`) into a temp file, then run `BoundedBitmapDecoder` (aspect crop + ≤ 2048 downscale) to persist
   `filesDir/drafts/<uuid>.jpg`. Never mirror again in `BoundedBitmapDecoder`.
 - Enforce mutual exclusion/cancellation between Shutter capture and Gallery import (never run both concurrently).
-- `Preview` and `ImageCapture` share one `ResolutionSelector` (`AspectRatioStrategy` + `ResolutionStrategy` near budget).
+- `Preview` uses an aspect-matched `ResolutionSelector` (`AspectRatioStrategy` only, decoupled from the 2048 px
+  capture budget), while `ImageCapture` uses a separate `ResolutionSelector` combining `AspectRatioStrategy` +
+  `ResolutionStrategy` near the 2048 px budget.
 - `PreviewView.ImplementationMode.PERFORMANCE`; never read `previewView.bitmap`.
 - Bind in one effect keyed on (previewView, lensFacing, aspect bucket, lifecycleOwner): `ProcessCameraProvider.awaitInstance()`,
   set `surfaceProvider`, then `bindToLifecycle`. Never bind before `PreviewView` exists. Gate Flip with `hasCamera(selector)`.
@@ -44,7 +47,8 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
 - Re-check `CAMERA` on every `ON_RESUME` (`LifecycleEventEffect`). Denied with `shouldShowRequestPermissionRationale == false`
   after a request ⇒ CTA opens `Settings.ACTION_APPLICATION_DETAILS_SETTINGS`.
 - Import uses `PickVisualMedia.ImageOnly`, works without camera permission, shares the capture/import mutex, and runs
-  through `BoundedBitmapDecoder` to persist the bounded draft JPEG first.
+  through `BoundedBitmapDecoder` with `CameraAspectRatio.FULL` (preserving native aspect ratio, no crop) to persist
+  the bounded draft JPEG first.
 
 ## WYSIWYG Rendering & Timestamp (H-7, M-5, M-11)
 - `core.rendering.AnnotationRenderer.draw(canvas: android.graphics.Canvas, doc, widthPx, heightPx, stamp)` is the
@@ -68,8 +72,10 @@ description: "Load when touching CameraX binding/capture, camera permission, pho
 - Export only on explicit Save via injectable `MediaStoreClient`:
   - New row: insert into `Pictures/SnapNote` with `IS_PENDING=1` → write → `IS_PENDING=0`; any failure ⇒
     `resolver.delete(uri)` + failure result.
-  - Existing `galleryUri`: overwrite when writable; if overwrite fails, NEVER delete the user's prior photo — fall back
-    to inserting a new row (or keep the old photo intact and report failure).
+  - Existing `galleryUri`: atomic swap — insert a new `IS_PENDING=1` row → write JPEG → clear `IS_PENDING=0` →
+    return the new URI so Room updates `galleryUri` → best-effort `delete(oldUri)` (catching `SecurityException`).
+    Never open an existing row with `"wt"` truncation; a mid-write failure must leave the user's prior photo intact
+    and never delete it.
 - "Saved to gallery" copy only on exporter success; in-app-only success uses distinct copy.
 
 ## Share (M-3)

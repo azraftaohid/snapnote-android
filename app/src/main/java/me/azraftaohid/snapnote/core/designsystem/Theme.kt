@@ -3,6 +3,8 @@ package me.azraftaohid.snapnote.core.designsystem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -34,7 +36,8 @@ fun SnapNoteTheme(content: @Composable () -> Unit) {
     val injectedProvider = LocalFontProvider.current
     val appContext = LocalContext.current.applicationContext
     val fontProvider = injectedProvider ?: remember(appContext) { FontProvider(appContext) }
-    val typography = remember(fontProvider) { createSnapNoteTypography(fontProvider) }
+    val fontVersion by fontProvider.loadedVersion.collectAsState()
+    val typography = remember(fontProvider, fontVersion) { createSnapNoteTypography(fontProvider) }
 
     MaterialTheme(
         colorScheme = SnapNoteDarkColorScheme,

@@ -74,12 +74,13 @@ class ManifestPolicyTest {
                     PackageManager.GET_ACTIVITIES,
                 )
             }
+        val namespace = requireNotNull(MainActivity::class.java.`package`?.name)
         val appActivities =
             packageInfo.activities
                 .orEmpty()
                 .map { it.name }
-                .filter { it.startsWith(context.packageName) }
+                .filter { it.startsWith(namespace) || it.startsWith(context.packageName) }
 
-        assertEquals(listOf("${context.packageName}.MainActivity"), appActivities)
+        assertEquals(listOf(MainActivity::class.java.name), appActivities)
     }
 }

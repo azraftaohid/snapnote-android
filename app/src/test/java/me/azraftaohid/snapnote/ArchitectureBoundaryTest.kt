@@ -113,6 +113,64 @@ class ArchitectureBoundaryTest {
     }
 
     @Test
+    fun corePackages_respectIntraCoreDependencyArrows() {
+        val corePrefix = "$rootPackage.core."
+        val allowedIntraCoreDeps =
+            mapOf(
+                "model" to emptySet(),
+                "common" to setOf("model"),
+                "database" to setOf("model", "common"),
+                "datastore" to setOf("model", "common"),
+                "storage" to setOf("model", "common"),
+                "media" to setOf("model", "common", "storage"),
+                "rendering" to setOf("model", "common", "storage"),
+                "data" to setOf("model", "common", "database", "datastore", "storage", "media", "rendering"),
+                "designsystem" to setOf("model"),
+            )
+        val allowedDesignSystemRenderingImports =
+            setOf(
+                "$rootPackage.core.rendering.FontProvider",
+            )
+        val violations = mutableListOf<String>()
+
+        mainKotlinFiles().forEach { file ->
+            val pkg = file.declaredPackage() ?: return@forEach
+            if (!pkg.startsWith(corePrefix)) return@forEach
+            val ownLayer = pkg.removePrefix(corePrefix).substringBefore('.')
+            val allowedTargets = allowedIntraCoreDeps[ownLayer]
+            if (allowedTargets == null) {
+                violations += "${file.path}: unclassified core layer '$ownLayer'"
+                return@forEach
+            }
+
+            file.importLines().forEach { imp ->
+                if (!imp.startsWith("$rootPackage.")) return@forEach
+                if (imp == "$rootPackage.R" || imp == "$rootPackage.BuildConfig") {
+                    if (ownLayer == "model") {
+                        violations += "${file.path}: core.model must not import '$imp'"
+                    }
+                    return@forEach
+                }
+                if (imp.startsWith("$rootPackage.feature.") || imp.startsWith("$rootPackage.navigation.")) {
+                    violations += "${file.path}: core.$ownLayer must not depend on '$imp'"
+                    return@forEach
+                }
+                if (imp.startsWith(corePrefix)) {
+                    val targetLayer = imp.removePrefix(corePrefix).substringBefore('.')
+                    if (targetLayer == ownLayer) return@forEach
+                    if (ownLayer == "designsystem" && imp in allowedDesignSystemRenderingImports) return@forEach
+                    if (targetLayer !in allowedTargets) {
+                        violations += "${file.path}: forbidden intra-core import '$imp' from core.$ownLayer"
+                    }
+                } else {
+                    violations += "${file.path}: core.$ownLayer must not import app-level symbol '$imp'"
+                }
+            }
+        }
+        assertTrue(violations.joinToString("\n"), violations.isEmpty())
+    }
+
+    @Test
     fun mainSources_containNoForbiddenTokens() {
         val violations = mutableListOf<String>()
         val forbiddenTokens =
@@ -167,6 +225,26 @@ class ArchitectureBoundaryTest {
         assertTrue("Monochrome icon must be a <vector> drawable", monochromeXml.contains("<vector"))
         assertTrue("Monochrome icon must not wrap a bitmap/layer-list", !monochromeXml.contains("<layer-list"))
         assertTrue("Monochrome icon must not reference raster images", !monochromeXml.contains("img_app_logo"))
+
+        val foregroundFile = File(resRoot, "drawable/ic_launcher_foreground.xml")
+        assertTrue("Expected ${foregroundFile.path} to exist", foregroundFile.isFile)
+        val foregroundXml = foregroundFile.readText()
+        assertTrue("Foreground icon must be a <vector> drawable", foregroundXml.contains("<vector"))
+        assertTrue("Foreground icon must not wrap a bitmap/layer-list", !foregroundXml.contains("<layer-list"))
+        assertTrue("Foreground icon must not reference raster images", !foregroundXml.contains("img_app_logo"))
+
+        val legacyRasterLauncherIcons =
+            resRoot
+                .walkTopDown()
+                .filter { file ->
+                    file.isFile &&
+                        (
+                            (file.parentFile?.name?.startsWith("mipmap-") == true && file.extension == "png") ||
+                                file.name.startsWith("img_app_logo")
+                        )
+                }.map { it.path }
+                .toList()
+        assertTrue("Unexpected legacy raster launcher assets: $legacyRasterLauncherIcons", legacyRasterLauncherIcons.isEmpty())
 
         listOf("mipmap-anydpi/ic_launcher.xml", "mipmap-anydpi/ic_launcher_round.xml").forEach { rel ->
             val adaptiveFile = File(resRoot, rel)

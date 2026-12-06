@@ -210,6 +210,7 @@ class DefaultSnapRepository
                 runAppCatching {
                     writeMutex.withLock {
                         val entity = snapDao.getSnapEntity(snapId) ?: return@withLock
+                        if (entity.pendingDeleteAtMillis == null) return@withLock
                         snapDao.deleteSnapById(snapId)
                         fileStore.deleteSnapFile(entity.renderFile)
                         fileStore.deleteSnapFile(entity.baseFile)
@@ -259,9 +260,15 @@ class DefaultSnapRepository
                                 fileStore.deleteSnapFile(fileName)
                             }
                         }
+                        fileStore.purgeExpiredTempFiles(clock.nowMillis() - DEFAULT_TEMP_FILE_MAX_AGE_MILLIS)
+                        Unit
                     }
                 }
             }
+
+        private companion object {
+            const val DEFAULT_TEMP_FILE_MAX_AGE_MILLIS: Long = 60L * 60L * 1000L
+        }
 
         private fun resolveBaseFile(
             existing: SnapEntity?,

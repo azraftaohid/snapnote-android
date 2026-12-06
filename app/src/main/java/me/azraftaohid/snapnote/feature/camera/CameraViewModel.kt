@@ -20,6 +20,7 @@ import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import javax.inject.Inject
@@ -41,12 +42,19 @@ class CameraViewModel
         private var bindJob: Job? = null
 
         private var preferredZoomRatio: Float = savedStateHandle.get<Float>(KEY_ZOOM_RATIO) ?: 1f
+        private var hasShownPermissionRationale: Boolean =
+            savedStateHandle.get<Boolean>(KEY_PERMISSION_RATIONALE_SHOWN) ?: false
+        private var isPermissionPermanentlyDenied: Boolean =
+            savedStateHandle.get<Boolean>(KEY_PERMISSION_PERMANENTLY_DENIED) ?: false
+        private var lastBoundSensorBucket: CameraSensorBucket? = null
 
         private val _uiState =
             MutableStateFlow(
                 CameraUiState(
                     hasRequestedCameraPermission =
                         savedStateHandle.get<Boolean>(KEY_PERMISSION_REQUESTED) ?: false,
+                    hasAutoPromptedCameraPermission =
+                        savedStateHandle.get<Boolean>(KEY_PERMISSION_AUTO_PROMPTED) ?: false,
                     lensFacing =
                         savedStateHandle
                             .get<String>(KEY_LENS_FACING)
@@ -65,7 +73,7 @@ class CameraViewModel
         init {
             viewModelScope.launch {
                 settingsRepository.settings.collect { settings ->
-                    _uiState.update { it.copy(settings = settings) }
+                    _uiState.update { it.copy(settings = settings, isSettingsLoaded = true) }
                 }
             }
             viewModelScope.launch {
@@ -80,16 +88,21 @@ class CameraViewModel
             }
         }
 
-        fun onPermissionRequested() {
-            savedStateHandle[KEY_PERMISSION_REQUESTED] = true
-            _uiState.update { it.copy(hasRequestedCameraPermission = true) }
+        fun onAutoPermissionPromptLaunched() {
+            savedStateHandle[KEY_PERMISSION_AUTO_PROMPTED] = true
+            _uiState.update { it.copy(hasAutoPromptedCameraPermission = true) }
         }
 
         fun onPermissionStateEvaluated(
             granted: Boolean,
             shouldShowRationale: Boolean,
         ) {
-            val status = resolvePermissionStatus(granted, shouldShowRationale, _uiState.value.hasRequestedCameraPermission)
+            val status =
+                updateAndResolvePermissionStatus(
+                    granted = granted,
+                    shouldShowRationale = shouldShowRationale,
+                    fromCallback = false,
+                )
             _uiState.update { it.copy(permissionStatus = status) }
             if (!granted) {
                 unbindCamera()
@@ -100,8 +113,13 @@ class CameraViewModel
             granted: Boolean,
             shouldShowRationale: Boolean,
         ) {
+            val status =
+                updateAndResolvePermissionStatus(
+                    granted = granted,
+                    shouldShowRationale = shouldShowRationale,
+                    fromCallback = true,
+                )
             savedStateHandle[KEY_PERMISSION_REQUESTED] = true
-            val status = resolvePermissionStatus(granted, shouldShowRationale, hasRequested = true)
             _uiState.update {
                 it.copy(
                     hasRequestedCameraPermission = true,
@@ -119,10 +137,10 @@ class CameraViewModel
         ) {
             val previousBindState = _uiState.value.bindState
             val status =
-                resolvePermissionStatus(
+                updateAndResolvePermissionStatus(
                     granted = hasCameraPermission,
                     shouldShowRationale = shouldShowRationale,
-                    hasRequested = _uiState.value.hasRequestedCameraPermission,
+                    fromCallback = false,
                 )
             _uiState.update { state ->
                 state.copy(
@@ -145,6 +163,13 @@ class CameraViewModel
         fun onBindCamera() {
             val state = _uiState.value
             if (!state.hasCameraPermission) return
+            val existingSnapshot = cameraSessionController.sessionState.value
+            if (existingSnapshot.bindState == CameraBindState.Bound &&
+                existingSnapshot.activeLensFacing == state.lensFacing &&
+                lastBoundSensorBucket == state.sensorBucket
+            ) {
+                return
+            }
             bindJob?.cancel()
             bindJob =
                 viewModelScope.launch {
@@ -158,6 +183,11 @@ class CameraViewModel
                         )
                     val result = cameraSessionController.bind(request)
                     val snapshot = cameraSessionController.sessionState.value
+                    if (result is AppResult.Success && snapshot.bindState == CameraBindState.Bound) {
+                        lastBoundSensorBucket = request.sensorBucket
+                    } else {
+                        lastBoundSensorBucket = null
+                    }
                     applySessionSnapshot(
                         if (result is AppResult.Error && snapshot.bindState !is CameraBindState.Error) {
                             snapshot.copy(bindState = CameraBindState.Error(result.cause))
@@ -170,6 +200,7 @@ class CameraViewModel
 
         fun onRetryBind() {
             if (!_uiState.value.hasCameraPermission) return
+            lastBoundSensorBucket = null
             _uiState.update { it.copy(bindState = CameraBindState.Idle) }
             onBindCamera()
         }
@@ -319,11 +350,10 @@ class CameraViewModel
             _uiState.update { it.copy(isImporting = true) }
             viewModelScope.launch {
                 try {
-                    val aspectRatio = _uiState.value.settings.cameraAspectRatio
                     val draftResult =
                         boundedBitmapDecoder.decodeUriAndWriteJpeg(
                             uriString = uriString,
-                            aspectRatio = aspectRatio,
+                            aspectRatio = CameraAspectRatio.FULL,
                             viewportAspectRatio = null,
                         ) { width, height, exifCreatedAtMillis, writer ->
                             draftRepository.createDraft(
@@ -369,9 +399,23 @@ class CameraViewModel
         private fun applySessionSnapshot(snapshot: CameraSessionSnapshot) {
             val options = computeSupportedZoomOptions(snapshot.zoomBounds)
             val effectiveZoom = resolveClampedZoom(preferredZoomRatio, snapshot.zoomBounds)
+            if (snapshot.bindState == CameraBindState.Bound &&
+                snapshot.activeLensFacing != _uiState.value.lensFacing
+            ) {
+                savedStateHandle[KEY_LENS_FACING] = snapshot.activeLensFacing.name
+            }
+            if (snapshot.bindState != CameraBindState.Bound) {
+                lastBoundSensorBucket = null
+            }
             _uiState.update { state ->
                 state.copy(
                     bindState = snapshot.bindState,
+                    lensFacing =
+                        if (snapshot.bindState == CameraBindState.Bound) {
+                            snapshot.activeLensFacing
+                        } else {
+                            state.lensFacing
+                        },
                     canSwitchLens = snapshot.canSwitchLens,
                     hasFlashUnit = snapshot.hasFlashUnit,
                     zoomBounds = snapshot.zoomBounds,
@@ -384,21 +428,42 @@ class CameraViewModel
         private fun unbindCamera() {
             bindJob?.cancel()
             bindJob = null
+            lastBoundSensorBucket = null
             viewModelScope.launch {
                 cameraSessionController.unbind()
             }
         }
 
-        private fun resolvePermissionStatus(
+        private fun updateAndResolvePermissionStatus(
             granted: Boolean,
             shouldShowRationale: Boolean,
-            hasRequested: Boolean,
-        ): CameraPermissionStatus =
-            when {
-                granted -> CameraPermissionStatus.GRANTED
-                hasRequested && !shouldShowRationale -> CameraPermissionStatus.PERMANENTLY_DENIED
-                else -> CameraPermissionStatus.REQUESTABLE
+            fromCallback: Boolean,
+        ): CameraPermissionStatus {
+            if (granted) {
+                hasShownPermissionRationale = false
+                isPermissionPermanentlyDenied = false
+                savedStateHandle[KEY_PERMISSION_RATIONALE_SHOWN] = false
+                savedStateHandle[KEY_PERMISSION_PERMANENTLY_DENIED] = false
+                return CameraPermissionStatus.GRANTED
             }
+            if (shouldShowRationale) {
+                hasShownPermissionRationale = true
+                isPermissionPermanentlyDenied = false
+                savedStateHandle[KEY_PERMISSION_RATIONALE_SHOWN] = true
+                savedStateHandle[KEY_PERMISSION_PERMANENTLY_DENIED] = false
+                return CameraPermissionStatus.REQUESTABLE
+            }
+            if (fromCallback && (_uiState.value.hasRequestedCameraPermission || hasShownPermissionRationale)) {
+                isPermissionPermanentlyDenied = true
+                savedStateHandle[KEY_PERMISSION_PERMANENTLY_DENIED] = true
+                return CameraPermissionStatus.PERMANENTLY_DENIED
+            }
+            return if (isPermissionPermanentlyDenied) {
+                CameraPermissionStatus.PERMANENTLY_DENIED
+            } else {
+                CameraPermissionStatus.REQUESTABLE
+            }
+        }
 
         private fun computeSupportedZoomOptions(bounds: CameraZoomBounds?): List<Float> {
             if (bounds == null) return listOf(1f)
@@ -423,6 +488,9 @@ class CameraViewModel
             private const val KEY_FLASH_MODE = "camera_flash_mode"
             private const val KEY_ZOOM_RATIO = "camera_zoom_ratio"
             private const val KEY_PERMISSION_REQUESTED = "camera_permission_requested"
+            private const val KEY_PERMISSION_AUTO_PROMPTED = "camera_permission_auto_prompted"
+            private const val KEY_PERMISSION_RATIONALE_SHOWN = "camera_permission_rationale_shown"
+            private const val KEY_PERMISSION_PERMANENTLY_DENIED = "camera_permission_permanently_denied"
             private const val ZOOM_EPSILON = 0.01f
         }
     }

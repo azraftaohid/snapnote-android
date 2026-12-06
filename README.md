@@ -18,7 +18,7 @@ Take a photo and immediately type notes or draw on it—no switching apps. Great
 
 ## Install
 
-**Requirements:** Android 7.0 or higher.
+**Requirements:** Android 10 (API 29) or higher.
 
 - **From Releases:** Download the latest `.apk` file from the **Releases** section on GitHub and open it on your Android device to install.
 - **From Source:** Clone this repository, open it in **Android Studio**, connect your Android device, and click **Run**.

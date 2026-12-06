@@ -13,6 +13,7 @@ import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.SketchStroke
+import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.storage.DefaultSnapFileStore
 import org.junit.After
@@ -162,6 +163,54 @@ class DraftRepositoryTest {
 
             assertNotNull((repo.getDraft(active.id) as AppResult.Success).value)
             assertTrue(fileStore.resolveDraftFile(active.baseFile).isFile)
+        }
+
+    @Test
+    fun createDraftFromSnap_twiceForSameSnap_doesNotCollideOrStealChildRows() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repo = DefaultDraftRepository(database.draftDao(), fileStore, fakeClock, dispatcher)
+
+            val snapBaseFile = fileStore.newSnapFileName()
+            fileStore.writeSnapFile(snapBaseFile) { it.write("snap-base".encodeToByteArray()) }
+            val snap =
+                Snap(
+                    id = "snap-shared",
+                    baseFile = snapBaseFile,
+                    renderFile = fileStore.newSnapFileName(),
+                    createdAtMillis = 1_000L,
+                    updatedAtMillis = 1_000L,
+                    width = 800,
+                    height = 600,
+                    caption = "Shared Snap",
+                    annotations =
+                        AnnotationDoc(
+                            textOverlays = listOf(TextOverlayItem(id = "overlay-1", text = "Keep Both")),
+                            strokes =
+                                listOf(
+                                    SketchStroke(
+                                        id = "stroke-1",
+                                        points = listOf(NormalizedPoint(0.1f, 0.2f), NormalizedPoint(0.8f, 0.9f)),
+                                        colorArgb = 0xFFFF8A2B.toInt(),
+                                        strokeWidthDp = 6f,
+                                        brushType = BrushType.INK_PEN,
+                                    ),
+                                ),
+                        ),
+                )
+
+            val draft1 = (repo.createDraftFromSnap(snap) as AppResult.Success).value
+            val draft2 = (repo.createDraftFromSnap(snap) as AppResult.Success).value
+
+            assertEquals(1, database.draftDao().countDraftTextOverlays(draft1.id))
+            assertEquals(1, database.draftDao().countDraftStrokes(draft1.id))
+            assertEquals(1, database.draftDao().countDraftTextOverlays(draft2.id))
+            assertEquals(1, database.draftDao().countDraftStrokes(draft2.id))
+
+            val loaded1 = requireNotNull((repo.getDraft(draft1.id) as AppResult.Success).value)
+            val loaded2 = requireNotNull((repo.getDraft(draft2.id) as AppResult.Success).value)
+            assertEquals(snap.annotations, loaded1.annotations)
+            assertEquals(snap.annotations, loaded2.annotations)
         }
 
     @Test

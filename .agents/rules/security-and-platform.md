@@ -39,9 +39,9 @@ description: "Load when editing AndroidManifest.xml, res/xml backup/data-extract
   before Compose draws.
 - `enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT), navigationBarStyle =
   SystemBarStyle.dark(Color.TRANSPARENT))`. The UI is always dark; never `SystemBarStyle.auto`.
-- Apply each inset once per screen (in that screen's own phase): top bars `statusBarsPadding()` +
-  `displayCutoutPadding()`; bottom docks `navigationBarsPadding()` or `windowInsetsPadding(WindowInsets.safeDrawing)`,
-  never both; editor `imePadding()`.
+- Apply each inset once per screen (in that screen's own phase): top bars `windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.displayCutout).only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))`
+  (never chain `.statusBarsPadding().displayCutoutPadding()`, which double-counts portrait cutouts); bottom docks
+  `navigationBarsPadding()` or `windowInsetsPadding(WindowInsets.safeDrawing)`, never both; editor `imePadding()`.
 - Layouts must work in portrait and landscape down to `w320dp`; no orientation lock.
 - Adaptive icon `<monochrome>` is a single-color vector drawable, never a bitmap layer.
 

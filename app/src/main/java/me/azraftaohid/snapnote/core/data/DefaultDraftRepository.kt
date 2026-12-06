@@ -1,6 +1,8 @@
 package me.azraftaohid.snapnote.core.data
 
 import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -56,48 +58,64 @@ class DefaultDraftRepository
                         val baseFile = fileStore.newDraftFileName()
                         try {
                             fileStore.writeDraftFile(baseFile, baseFileWriter)
-                            persistNewDraft(
-                                draftId = draftId,
-                                snapId = snapId,
-                                baseFile = baseFile,
-                                createdAtMillis = createdAtMillis ?: now,
-                                updatedAtMillis = now,
-                                width = width,
-                                height = height,
-                                initialAnnotations = initialAnnotations,
-                            )
+                            val draft =
+                                persistNewDraft(
+                                    draftId = draftId,
+                                    snapId = snapId,
+                                    baseFile = baseFile,
+                                    createdAtMillis = createdAtMillis ?: now,
+                                    updatedAtMillis = now,
+                                    width = width,
+                                    height = height,
+                                    initialAnnotations = initialAnnotations,
+                                )
+                            ensureActive()
+                            draft
                         } catch (t: Throwable) {
-                            fileStore.deleteDraftFile(baseFile)
+                            withContext(NonCancellable) {
+                                runCatching { draftDao.deleteDraftById(draftId) }
+                                fileStore.deleteDraftFile(baseFile)
+                            }
                             throw t
                         }
                     }
                 }
             }
 
-        override suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft> =
+        override suspend fun createDraftFromSnap(
+            snap: Snap,
+            draftId: String?,
+            initialAnnotations: AnnotationDoc,
+        ): AppResult<Draft> =
             withContext(ioDispatcher) {
                 runAppCatching {
                     writeMutex.withLock {
                         val now = clock.nowMillis()
-                        val draftId = UUID.randomUUID().toString()
+                        val resolvedDraftId = draftId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
                         val baseFile = fileStore.newDraftFileName()
                         try {
                             fileStore.copySnapToDraft(
                                 snapRelativeName = snap.baseFile,
                                 draftRelativeName = baseFile,
                             )
-                            persistNewDraft(
-                                draftId = draftId,
-                                snapId = snap.id,
-                                baseFile = baseFile,
-                                createdAtMillis = snap.createdAtMillis,
-                                updatedAtMillis = now,
-                                width = snap.width,
-                                height = snap.height,
-                                initialAnnotations = snap.annotations,
-                            )
+                            val draft =
+                                persistNewDraft(
+                                    draftId = resolvedDraftId,
+                                    snapId = snap.id,
+                                    baseFile = baseFile,
+                                    createdAtMillis = snap.createdAtMillis,
+                                    updatedAtMillis = now,
+                                    width = snap.width,
+                                    height = snap.height,
+                                    initialAnnotations = initialAnnotations,
+                                )
+                            ensureActive()
+                            draft
                         } catch (t: Throwable) {
-                            fileStore.deleteDraftFile(baseFile)
+                            withContext(NonCancellable) {
+                                runCatching { draftDao.deleteDraftById(resolvedDraftId) }
+                                fileStore.deleteDraftFile(baseFile)
+                            }
                             throw t
                         }
                     }
@@ -169,6 +187,7 @@ class DefaultDraftRepository
                                 }
                             }
                         }
+                        fileStore.purgeExpiredTempFiles(cutoffMillis)
                         deletedCount
                     }
                 }
@@ -220,10 +239,24 @@ class DefaultDraftRepository
         }
     }
 
+private const val DRAFT_ROW_ID_DELIMITER = "::"
+private const val UUID_LENGTH = 36
+
+private fun encodeDraftRowId(domainId: String): String = "${UUID.randomUUID()}$DRAFT_ROW_ID_DELIMITER$domainId"
+
+private fun decodeDraftRowId(rowId: String): String {
+    val delimiterIndex = rowId.indexOf(DRAFT_ROW_ID_DELIMITER)
+    return if (delimiterIndex == UUID_LENGTH) {
+        rowId.substring(delimiterIndex + DRAFT_ROW_ID_DELIMITER.length)
+    } else {
+        rowId
+    }
+}
+
 private fun List<TextOverlayItem>.toDraftOverlayEntities(draftId: String): List<DraftTextOverlayEntity> =
     mapIndexed { idx, item ->
         DraftTextOverlayEntity(
-            id = item.id,
+            id = encodeDraftRowId(item.id),
             draftId = draftId,
             orderIndex = idx,
             text = item.text,
@@ -239,7 +272,7 @@ private fun List<TextOverlayItem>.toDraftOverlayEntities(draftId: String): List<
 private fun List<SketchStroke>.toDraftStrokeEntities(draftId: String): List<DraftStrokeEntity> =
     mapIndexed { idx, stroke ->
         DraftStrokeEntity(
-            id = stroke.id,
+            id = encodeDraftRowId(stroke.id),
             draftId = draftId,
             orderIndex = idx,
             pointsBlob = StrokeCodec.encode(stroke.points),
@@ -265,7 +298,7 @@ private fun DraftWithAnnotations.toDomain(): Draft =
                         .sortedBy { it.orderIndex }
                         .map { overlay ->
                             TextOverlayItem(
-                                id = overlay.id,
+                                id = decodeDraftRowId(overlay.id),
                                 text = overlay.text,
                                 normalizedX = overlay.normalizedX,
                                 normalizedY = overlay.normalizedY,
@@ -284,7 +317,7 @@ private fun DraftWithAnnotations.toDomain(): Draft =
                         .sortedBy { it.orderIndex }
                         .map { stroke ->
                             SketchStroke(
-                                id = stroke.id,
+                                id = decodeDraftRowId(stroke.id),
                                 points = StrokeCodec.decode(stroke.pointsBlob),
                                 colorArgb = stroke.colorArgb,
                                 strokeWidthDp = stroke.strokeWidthDp,

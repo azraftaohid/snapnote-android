@@ -281,6 +281,65 @@ class SnapRepositoryTest {
         }
 
     @Test
+    fun finalizePendingDelete_requiresPendingDeleteAtMillisToBeNonNull() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repo = DefaultSnapRepository(database.snapDao(), fileStore, fakeClock, dispatcher)
+
+            val saved =
+                (
+                    repo.saveSnap(
+                        baseFileWriter = { it.write("base".encodeToByteArray()) },
+                        renderFileWriter = { it.write("render".encodeToByteArray()) },
+                        width = 400,
+                        height = 500,
+                        caption = "Protected Snap",
+                        annotations = AnnotationDoc(),
+                    ) as AppResult.Success
+                ).value
+
+            // Never marked pending -> finalize must be a no-op
+            assertTrue(repo.finalizePendingDelete(saved.id) is AppResult.Success)
+            assertNotNull((repo.getSnap(saved.id) as AppResult.Success).value)
+            assertTrue(fileStore.resolveSnapFile(saved.baseFile).isFile)
+            assertTrue(fileStore.resolveSnapFile(saved.renderFile).isFile)
+
+            // Marked pending then undone -> finalize must STILL be a no-op
+            assertTrue(repo.markPendingDelete(saved.id) is AppResult.Success)
+            assertTrue(repo.undoPendingDelete(saved.id) is AppResult.Success)
+            assertTrue(repo.finalizePendingDelete(saved.id) is AppResult.Success)
+            assertNotNull((repo.getSnap(saved.id) as AppResult.Success).value)
+            assertTrue(fileStore.resolveSnapFile(saved.baseFile).isFile)
+            assertTrue(fileStore.resolveSnapFile(saved.renderFile).isFile)
+
+            // Marked pending and NOT undone -> finalize deletes row and files
+            assertTrue(repo.markPendingDelete(saved.id) is AppResult.Success)
+            assertTrue(repo.finalizePendingDelete(saved.id) is AppResult.Success)
+            assertNull((repo.getSnap(saved.id) as AppResult.Success).value)
+            assertFalse(fileStore.resolveSnapFile(saved.baseFile).exists())
+            assertFalse(fileStore.resolveSnapFile(saved.renderFile).exists())
+        }
+
+    @Test
+    fun startupMaintenance_sweepsAgedTempFilesAcrossStorageDirs() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val repo = DefaultSnapRepository(database.snapDao(), fileStore, fakeClock, dispatcher)
+
+            val now = 10_000_000L
+            currentTimeMillis = now
+            val agedCaptureTmp = fileStore.createTempCaptureFile().apply { writeText("stale-capture") }
+            assertTrue(agedCaptureTmp.setLastModified(now - 2L * 60L * 60L * 1000L))
+            val freshCaptureTmp = fileStore.createTempCaptureFile().apply { writeText("in-flight-capture") }
+            assertTrue(freshCaptureTmp.setLastModified(now - 5_000L))
+
+            assertTrue(repo.runStartupMaintenance() is AppResult.Success)
+
+            assertFalse("Aged .tmp_capture_* file must be swept", agedCaptureTmp.exists())
+            assertTrue("Fresh in-flight .tmp_capture_* file must remain", freshCaptureTmp.exists())
+        }
+
+    @Test
     fun clearAllSnaps_deletesAllRowsAndFiles() =
         runTest {
             val dispatcher = StandardTestDispatcher(testScheduler)

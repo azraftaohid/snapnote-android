@@ -54,6 +54,8 @@ interface SnapFileStore {
     fun listDraftFiles(): List<String>
 
     fun purgeExpiredSharedFiles(cutoffMillis: Long): Int
+
+    fun purgeExpiredTempFiles(cutoffMillis: Long): Int
 }
 
 @Singleton
@@ -144,9 +146,24 @@ class DefaultSnapFileStore(
         if (!dir.isDirectory) return 0
         var deletedCount = 0
         dir.listFiles()?.forEach { file ->
-            if (file.isFile && !file.name.startsWith(TEMP_PREFIX) && file.lastModified() < cutoffMillis) {
+            if (file.isFile && file.lastModified() < cutoffMillis) {
                 if (file.delete()) {
                     deletedCount++
+                }
+            }
+        }
+        return deletedCount
+    }
+
+    override fun purgeExpiredTempFiles(cutoffMillis: Long): Int {
+        var deletedCount = 0
+        listOf(snapsDir, draftsDir, sharedDir).forEach { dir ->
+            if (!dir.isDirectory) return@forEach
+            dir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.startsWith(TEMP_PREFIX) && file.lastModified() < cutoffMillis) {
+                    if (file.delete()) {
+                        deletedCount++
+                    }
                 }
             }
         }

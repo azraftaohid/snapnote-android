@@ -171,16 +171,20 @@ class CameraScreenLandscapeTest {
 
         composeTestRule.onNodeWithTag("camera_permission_card").assertIsDisplayed()
         composeTestRule
-            .onNodeWithTag("open_app_settings_button")
+            .onNodeWithTag("grant_camera_permission_button")
             .assertIsDisplayed()
             .assertTouchSizeAtLeast(48.dp)
 
-        // Also verify initial rationale state ("grant_camera_permission_button") fits without clipping
+        // Also verify permanent-denial state ("open_app_settings_button") fits without clipping in landscape
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
                 SnapNoteTheme {
                     CameraScreen(
-                        uiState = CameraUiState(permissionStatus = CameraPermissionStatus.REQUESTABLE),
+                        uiState =
+                            CameraUiState(
+                                permissionStatus = CameraPermissionStatus.PERMANENTLY_DENIED,
+                                hasRequestedCameraPermission = true,
+                            ),
                         onPreviewViewAvailable = {},
                         onRequestPermission = {},
                         onOpenAppSettings = {},
@@ -203,7 +207,7 @@ class CameraScreenLandscapeTest {
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("camera_permission_card").assertIsDisplayed()
         composeTestRule
-            .onNodeWithTag("grant_camera_permission_button")
+            .onNodeWithTag("open_app_settings_button")
             .assertIsDisplayed()
             .assertTouchSizeAtLeast(48.dp)
 

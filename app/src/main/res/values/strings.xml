@@ -171,4 +171,10 @@
     <string name="captures_edit_snap_action">Edit snap</string>
     <string name="captures_delete_failed_snackbar">Couldn\'t delete snap. Please try again.</string>
     <string name="captures_share_failed_snackbar">Couldn\'t share photo. No compatible app found.</string>
+    <string name="snap_caption_default">Captured frame</string>
+    <string name="snap_caption_text_separator"> • </string>
+    <plurals name="snap_caption_freehand_sketch">
+        <item quantity="one">Freehand sketch (%d stroke)</item>
+        <item quantity="other">Freehand sketch (%d strokes)</item>
+    </plurals>
 </resources>

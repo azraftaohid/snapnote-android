@@ -18,7 +18,7 @@ Source: read-only codebase audit (IDs `C-1…C-8`, `H-1…H-12`, `M-1…M-11`). 
 | :--- | :--- | :--- |
 | Legacy `snaps_index.json` data | No importer; Room starts at schema v1 | `applicationId` changes in P0 ⇒ fresh install, no prior data under the new ID |
 | Stock demo photo removal | P4, not P0 | 6 Robolectric tests rely on legacy camera/stock behavior; removed together with `FakeCameraSessionController` in P4 |
-| Draft/base persistence | Crop to active aspect + downscale ≤ 2048 px, save bounded JPEG | Prevents OOM (`C-1`) and raw 12–50 MP storage bloat (`M-6`) |
+| Draft/base persistence | Camera captures crop to active aspect + downscale ≤ 2048 px; gallery imports preserve native aspect ratio (`FULL`, no crop) + downscale ≤ 2048 px, saving bounded JPEG | Prevents OOM (`C-1`) and raw 12–50 MP storage bloat (`M-6`) without clipping imported documents/screenshots |
 | Re-save gallery export | Overwrite recorded `galleryUri` if writable; on failure NEVER delete prior photo (fallback to new row or report failure) | Avoids duplicate copies while never destroying the user's prior gallery photo |
 | Imported photo `createdAtMillis` | EXIF `DateTimeOriginal` if present, else import time | "Original capture time" for the timestamp stamp |
 | Recent Captures order | `createdAtMillis DESC` (re-edit keeps position) | `createdAtMillis` is immutable |
@@ -171,6 +171,7 @@ Tasks
    `FakeCameraSessionController` via `@TestInstallIn` in tests.
 2. `core.media.BoundedBitmapDecoder` (+ `androidx.exifinterface`) with 8-orientation EXIF table: bounds pass →
    `inSampleSize` → EXIF transform (never re-mirroring front camera) → active aspect crop (`4:3`, `16:9`, `1:1`, `FULL`)
+   for camera captures or `FULL` (no crop, native aspect ratio preserved) for gallery imports
    → exact downscale longest side ≤ 2048 px → save *that* bounded JPEG as `filesDir/drafts/<uuid>.jpg` (delete raw temp
    file; never persist raw 12–50 MP sensor files). Used by both camera capture and gallery import.
 3. CameraX capture: `takePicture(OutputFileOptions` with `Metadata.isReversedHorizontal = (lensFacing == FRONT)`,

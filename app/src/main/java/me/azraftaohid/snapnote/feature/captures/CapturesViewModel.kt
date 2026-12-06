@@ -3,16 +3,18 @@ package me.azraftaohid.snapnote.feature.captures
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.ApplicationScope
@@ -21,6 +23,7 @@ import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.rendering.TimestampFormatter
 import me.azraftaohid.snapnote.core.storage.SnapFileStore
+import java.util.concurrent.atomic.AtomicLong
 import javax.inject.Inject
 
 @HiltViewModel
@@ -34,28 +37,51 @@ class CapturesViewModel
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
         @param:ApplicationScope private val appScope: CoroutineScope,
     ) : ViewModel() {
-        private val deleteMutex = Mutex()
+        private sealed interface DeleteCommand {
+            data class RequestDelete(
+                val snapId: String,
+                val previousPendingId: String?,
+            ) : DeleteCommand
+
+            data class UndoDelete(
+                val snapId: String,
+            ) : DeleteCommand
+
+            data class CommitDelete(
+                val snapId: String,
+            ) : DeleteCommand
+        }
+
+        private val deleteCommands = Channel<DeleteCommand>(Channel.UNLIMITED)
+        private val deleteTriggerCounter = AtomicLong(0L)
         private var openSnapJob: Job? = null
-        private var deleteTriggerCounter: Long = 0L
 
         private val _uiState = MutableStateFlow(CapturesUiState())
         val uiState: StateFlow<CapturesUiState> = _uiState.asStateFlow()
 
         init {
+            appScope.launch(ioDispatcher) {
+                for (command in deleteCommands) {
+                    processDeleteCommand(command)
+                }
+            }
+
             viewModelScope.launch {
                 snapRepository.snaps.collect { snaps ->
                     val cards =
-                        snaps.map { snap ->
-                            CaptureCardUiModel(
-                                id = snap.id,
-                                renderFile = snapFileStore.resolveSnapFile(snap.renderFile),
-                                renderFileName = snap.renderFile,
-                                createdAtMillis = snap.createdAtMillis,
-                                formattedTimestamp = timestampFormatter.format(snap.createdAtMillis),
-                                caption = snap.caption,
-                                textLayerCount = snap.annotations.textOverlays.size,
-                                strokeCount = snap.annotations.strokes.size,
-                            )
+                        withContext(ioDispatcher) {
+                            snaps.map { snap ->
+                                CaptureCardUiModel(
+                                    id = snap.id,
+                                    renderFile = snapFileStore.resolveSnapFile(snap.renderFile),
+                                    renderFileName = snap.renderFile,
+                                    createdAtMillis = snap.createdAtMillis,
+                                    formattedTimestamp = timestampFormatter.format(snap.createdAtMillis),
+                                    caption = snap.caption,
+                                    textLayerCount = snap.annotations.textOverlays.size,
+                                    strokeCount = snap.annotations.strokes.size,
+                                )
+                            }
                         }
                     _uiState.update { state ->
                         state.copy(
@@ -63,6 +89,37 @@ class CapturesViewModel
                             isSnapsLoaded = true,
                         )
                     }
+                }
+            }
+        }
+
+        private suspend fun processDeleteCommand(command: DeleteCommand) {
+            when (command) {
+                is DeleteCommand.RequestDelete -> {
+                    if (command.previousPendingId != null && command.previousPendingId != command.snapId) {
+                        snapRepository.finalizePendingDelete(command.previousPendingId)
+                    }
+                    val result = snapRepository.markPendingDelete(command.snapId)
+                    if (result is AppResult.Error) {
+                        _uiState.update { state ->
+                            if (state.pendingDelete?.snapId == command.snapId) {
+                                state.copy(
+                                    pendingDelete = null,
+                                    snackbarEvent = CapturesSnackbarEvent.DELETE_FAILED,
+                                )
+                            } else {
+                                state
+                            }
+                        }
+                    }
+                }
+
+                is DeleteCommand.UndoDelete -> {
+                    snapRepository.undoPendingDelete(command.snapId)
+                }
+
+                is DeleteCommand.CommitDelete -> {
+                    snapRepository.finalizePendingDelete(command.snapId)
                 }
             }
         }
@@ -98,33 +155,45 @@ class CapturesViewModel
                         } else {
                             null
                         }
+                    try {
+                        if (!isActive || _uiState.value.pendingDelete?.snapId == snapId) {
+                            if (draft != null) {
+                                appScope.launch(ioDispatcher) {
+                                    draftRepository.deleteDraft(draft.id)
+                                }
+                            }
+                            if (_uiState.value.openingSnapId == snapId) {
+                                _uiState.update { it.copy(openingSnapId = null) }
+                            }
+                            return@launch
+                        }
 
-                    if (_uiState.value.pendingDelete?.snapId == snapId) {
                         if (draft != null) {
-                            draftRepository.deleteDraft(draft.id)
+                            _uiState.update {
+                                it.copy(
+                                    openingSnapId = null,
+                                    pendingOpenStudio =
+                                        CapturesOpenStudioEvent(
+                                            draftId = draft.id,
+                                            snapId = snapId,
+                                        ),
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    openingSnapId = null,
+                                    snackbarEvent = CapturesSnackbarEvent.OPEN_SNAP_FAILED,
+                                )
+                            }
                         }
-                        _uiState.update { it.copy(openingSnapId = null) }
-                        return@launch
-                    }
-
-                    if (draft != null) {
-                        _uiState.update {
-                            it.copy(
-                                openingSnapId = null,
-                                pendingOpenStudio =
-                                    CapturesOpenStudioEvent(
-                                        draftId = draft.id,
-                                        snapId = snapId,
-                                    ),
-                            )
+                    } catch (e: CancellationException) {
+                        if (draft != null) {
+                            appScope.launch(ioDispatcher) {
+                                draftRepository.deleteDraft(draft.id)
+                            }
                         }
-                    } else {
-                        _uiState.update {
-                            it.copy(
-                                openingSnapId = null,
-                                snackbarEvent = CapturesSnackbarEvent.OPEN_SNAP_FAILED,
-                            )
-                        }
+                        throw e
                     }
                 }
         }
@@ -174,55 +243,38 @@ class CapturesViewModel
                 openSnapJob?.cancel()
                 openSnapJob = null
             }
-            val previousPendingId = _uiState.value.pendingDelete?.snapId
-            deleteTriggerCounter += 1L
-            val token = deleteTriggerCounter
-            _uiState.update { state ->
-                state.copy(
-                    pendingDelete = CapturesPendingDelete(snapId = snapId, triggerToken = token),
-                    openingSnapId = if (state.openingSnapId == snapId) null else state.openingSnapId,
-                )
-            }
-            appScope.launch(ioDispatcher) {
-                deleteMutex.withLock {
-                    if (previousPendingId != null && previousPendingId != snapId) {
-                        snapRepository.finalizePendingDelete(previousPendingId)
-                    }
-                    val result = snapRepository.markPendingDelete(snapId)
-                    if (result is AppResult.Error) {
-                        _uiState.update { state ->
-                            if (state.pendingDelete?.snapId == snapId) {
-                                state.copy(
-                                    pendingDelete = null,
-                                    snackbarEvent = CapturesSnackbarEvent.DELETE_FAILED,
-                                )
-                            } else {
-                                state
-                            }
-                        }
-                    }
+            val token = deleteTriggerCounter.incrementAndGet()
+            val previous =
+                _uiState.getAndUpdate { state ->
+                    state.copy(
+                        pendingDelete = CapturesPendingDelete(snapId = snapId, triggerToken = token),
+                        openingSnapId = if (state.openingSnapId == snapId) null else state.openingSnapId,
+                    )
                 }
-            }
+            deleteCommands.trySend(
+                DeleteCommand.RequestDelete(
+                    snapId = snapId,
+                    previousPendingId = previous.pendingDelete?.snapId,
+                ),
+            )
         }
 
         fun onUndoDelete() {
-            val targetId = _uiState.value.pendingDelete?.snapId ?: return
-            _uiState.update { it.copy(pendingDelete = null) }
-            appScope.launch(ioDispatcher) {
-                deleteMutex.withLock {
-                    snapRepository.undoPendingDelete(targetId)
+            val previous =
+                _uiState.getAndUpdate { state ->
+                    if (state.pendingDelete == null) state else state.copy(pendingDelete = null)
                 }
-            }
+            val targetId = previous.pendingDelete?.snapId ?: return
+            deleteCommands.trySend(DeleteCommand.UndoDelete(targetId))
         }
 
         fun onCommitDelete() {
-            val targetId = _uiState.value.pendingDelete?.snapId ?: return
-            _uiState.update { it.copy(pendingDelete = null) }
-            appScope.launch(ioDispatcher) {
-                deleteMutex.withLock {
-                    snapRepository.finalizePendingDelete(targetId)
+            val previous =
+                _uiState.getAndUpdate { state ->
+                    if (state.pendingDelete == null) state else state.copy(pendingDelete = null)
                 }
-            }
+            val targetId = previous.pendingDelete?.snapId ?: return
+            deleteCommands.trySend(DeleteCommand.CommitDelete(targetId))
         }
 
         fun onSnackbarHandled() {
@@ -231,6 +283,7 @@ class CapturesViewModel
 
         override fun onCleared() {
             onCommitDelete()
+            deleteCommands.close()
             super.onCleared()
         }
     }

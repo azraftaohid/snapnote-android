@@ -102,9 +102,10 @@ class MediaStoreExporterTest {
         }
 
     @Test
-    fun exportExistingGalleryUri_overwritesInPlaceWithoutInsertingOrDeleting() =
+    fun exportExistingGalleryUri_performsAtomicSwapAndDeletesOldUriAfterPublish() =
         runTest(testDispatcher) {
-            val existingUri = fakeClient.seedExistingRow("old.jpg", byteArrayOf(10, 20))
+            val originalBytes = byteArrayOf(10, 20)
+            val existingUri = fakeClient.seedExistingRow("old.jpg", originalBytes)
             val updatedBytes = byteArrayOf(30, 40, 50)
 
             val result =
@@ -116,18 +117,25 @@ class MediaStoreExporterTest {
                 }
 
             assertTrue(result is AppResult.Success)
-            assertEquals(existingUri.toString(), (result as AppResult.Success).value)
-            assertTrue(fakeClient.insertedUris.isEmpty())
-            assertTrue(fakeClient.deletedUris.isEmpty())
-            assertArrayEquals(updatedBytes, fakeClient.rows[existingUri]!!.bytes)
+            val newUri = Uri.parse((result as AppResult.Success).value)
+            assertTrue("Atomic swap must return a new gallery URI", newUri != existingUri)
+            assertEquals(listOf(newUri), fakeClient.insertedUris)
+            assertFalse("Prior row must never be opened for in-place write", existingUri in fakeClient.openedUris)
+            assertFalse(fakeClient.rows[newUri]!!.isPending)
+            assertArrayEquals(updatedBytes, fakeClient.rows[newUri]!!.bytes)
+            assertEquals(listOf(existingUri), fakeClient.deletedUris)
+            assertFalse(
+                "Old URI must only be deleted after the new row is published (IS_PENDING=0)",
+                fakeClient.newRowWasPendingWhenDeleted[existingUri] ?: true,
+            )
         }
 
     @Test
-    fun exportExistingGalleryUri_overwriteFailure_neverDeletesPriorPhoto_andFallsBackToNewRow() =
+    fun exportExistingGalleryUri_deleteOldSecurityException_stillSucceedsWithNewUri() =
         runTest(testDispatcher) {
             val originalBytes = byteArrayOf(7, 7, 7)
             val existingUri = fakeClient.seedExistingRow("prior.jpg", originalBytes)
-            fakeClient.failOpenForUris += existingUri
+            fakeClient.securityExceptionOnDeleteUris += existingUri
 
             val replacementBytes = byteArrayOf(8, 8, 8, 8)
             val result =
@@ -139,34 +147,39 @@ class MediaStoreExporterTest {
                 }
 
             assertTrue(result is AppResult.Success)
-            val fallbackUri = Uri.parse((result as AppResult.Success).value)
-            assertTrue(fallbackUri != existingUri)
-            // Prior photo MUST remain completely untouched and NEVER deleted
-            assertFalse(existingUri in fakeClient.deletedUris)
+            val newUri = Uri.parse((result as AppResult.Success).value)
+            assertTrue(newUri != existingUri)
+            assertFalse(fakeClient.rows[newUri]!!.isPending)
+            assertArrayEquals(replacementBytes, fakeClient.rows[newUri]!!.bytes)
+            // Prior photo remains untouched when MediaStore denies delete
             assertTrue(fakeClient.rows.containsKey(existingUri))
             assertArrayEquals(originalBytes, fakeClient.rows[existingUri]!!.bytes)
-            // Fallback row succeeded and cleared IS_PENDING
-            assertFalse(fakeClient.rows[fallbackUri]!!.isPending)
-            assertArrayEquals(replacementBytes, fakeClient.rows[fallbackUri]!!.bytes)
         }
 
     @Test
-    fun exportExistingGalleryUri_midWriteAndFallbackFailure_neverDeletesPriorPhoto_onlyDeletesNewPendingUri() =
+    fun exportExistingGalleryUri_midWriteFailure_preservesOriginalBytesAndNeverDeletesPriorPhoto() =
         runTest(testDispatcher) {
-            val originalBytes = byteArrayOf(42, 43)
+            val originalBytes = byteArrayOf(42, 43, 44, 45)
             val existingUri = fakeClient.seedExistingRow("prior.jpg", originalBytes)
 
             val result =
                 exporter.exportJpeg(
                     displayName = "fail.jpg",
                     existingGalleryUri = existingUri.toString(),
-                ) {
-                    throw IOException("Persistent I/O failure")
+                ) { out ->
+                    out.write(byteArrayOf(99, 100))
+                    throw IOException("Disk full mid-write")
                 }
 
             assertTrue(result is AppResult.Error)
+            assertFalse("Existing galleryUri must NEVER be opened for writing", existingUri in fakeClient.openedUris)
             assertFalse("Existing galleryUri must NEVER be deleted", existingUri in fakeClient.deletedUris)
             assertTrue(fakeClient.rows.containsKey(existingUri))
+            assertArrayEquals(
+                "Prior gallery photo bytes must remain completely intact on mid-write failure",
+                originalBytes,
+                fakeClient.rows[existingUri]!!.bytes,
+            )
             assertEquals(1, fakeClient.insertedUris.size)
             assertEquals(fakeClient.insertedUris, fakeClient.deletedUris)
         }
@@ -218,8 +231,11 @@ class MediaStoreExporterTest {
 
         val rows = linkedMapOf<Uri, Row>()
         val insertedUris = mutableListOf<Uri>()
+        val openedUris = mutableListOf<Uri>()
         val deletedUris = mutableListOf<Uri>()
         val failOpenForUris = mutableSetOf<Uri>()
+        val securityExceptionOnDeleteUris = mutableSetOf<Uri>()
+        val newRowWasPendingWhenDeleted = mutableMapOf<Uri, Boolean>()
         var failOpenOutputStream: Boolean = false
         var failMarkNotPending: Boolean = false
         private var nextId = 1
@@ -235,7 +251,7 @@ class MediaStoreExporterTest {
                     mimeType = "image/jpeg",
                     relativePath = "${Environment.DIRECTORY_PICTURES}/SnapNote",
                     isPending = false,
-                    bytes = bytes,
+                    bytes = bytes.copyOf(),
                 )
             return uri
         }
@@ -262,8 +278,13 @@ class MediaStoreExporterTest {
             uri: Uri,
             mode: String,
         ): OutputStream? {
+            openedUris += uri
             if (failOpenOutputStream || uri in failOpenForUris) return null
             val row = rows[uri] ?: return null
+            if ('t' in mode) {
+                // Faithfully simulate OS truncation on "wt" open so tests cannot mask truncation bugs.
+                row.bytes = byteArrayOf()
+            }
             return object : ByteArrayOutputStream() {
                 override fun close() {
                     super.close()
@@ -280,6 +301,13 @@ class MediaStoreExporterTest {
         }
 
         override fun delete(uri: Uri): Int {
+            if (uri in securityExceptionOnDeleteUris) {
+                throw SecurityException("Caller does not own $uri")
+            }
+            val latestInserted = insertedUris.lastOrNull()
+            if (latestInserted != null) {
+                newRowWasPendingWhenDeleted[uri] = rows[latestInserted]?.isPending ?: true
+            }
             deletedUris += uri
             return if (rows.remove(uri) != null) 1 else 0
         }

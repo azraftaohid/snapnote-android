@@ -303,6 +303,85 @@ class CameraViewModelTest {
             assertTrue(capture.mirroredHorizontally)
             assertEquals(CameraFlashMode.OFF, capture.flashMode)
         }
+
+    @Test
+    fun importPhoto_preservesNativeAspectRatioFull_regardlessOfActiveCameraRatio() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            settingsRepository.updateCameraAspectRatio(CameraAspectRatio.RATIO_16_9)
+            advanceUntilIdle()
+            assertEquals(CameraAspectRatio.RATIO_16_9, viewModel.uiState.value.settings.cameraAspectRatio)
+
+            viewModel.onImportPhotoUri("content://media/external/images/native-1")
+            advanceUntilIdle()
+            assertEquals(CameraAspectRatio.FULL, decoder.uriDecodeCalls.last().second)
+
+            viewModel.onOpenStudioHandled()
+            settingsRepository.updateCameraAspectRatio(CameraAspectRatio.RATIO_1_1)
+            advanceUntilIdle()
+            viewModel.onImportPhotoUri("content://media/external/images/native-2")
+            advanceUntilIdle()
+            assertEquals(CameraAspectRatio.FULL, decoder.uriDecodeCalls.last().second)
+        }
+
+    @Test
+    fun permissionStateMachine_backDismissalAndResumeBeforeCallback_stayRequestableUntilPermanentDenial() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            viewModel.onPermissionStateEvaluated(granted = false, shouldShowRationale = false)
+            viewModel.onAutoPermissionPromptLaunched()
+
+            // Pre-callback ON_RESUME race must NOT prematurely lock out to PERMANENTLY_DENIED
+            assertFalse(viewModel.uiState.value.hasRequestedCameraPermission)
+            viewModel.onResume(hasCameraPermission = false, shouldShowRationale = false)
+            assertEquals(CameraPermissionStatus.REQUESTABLE, viewModel.uiState.value.permissionStatus)
+
+            // First dismissal via Back (granted=false, shouldShowRationale=false) sets hasRequested=true
+            // yet stays REQUESTABLE so "Enable Camera" remains actionable
+            viewModel.onPermissionResult(granted = false, shouldShowRationale = false)
+            assertTrue(viewModel.uiState.value.hasRequestedCameraPermission)
+            assertEquals(CameraPermissionStatus.REQUESTABLE, viewModel.uiState.value.permissionStatus)
+            viewModel.onResume(hasCameraPermission = false, shouldShowRationale = false)
+            assertEquals(CameraPermissionStatus.REQUESTABLE, viewModel.uiState.value.permissionStatus)
+
+            // Subsequent callback with granted=false and shouldShowRationale=false confirms permanent denial
+            viewModel.onPermissionResult(granted = false, shouldShowRationale = false)
+            assertEquals(CameraPermissionStatus.PERMANENTLY_DENIED, viewModel.uiState.value.permissionStatus)
+            viewModel.onResume(hasCameraPermission = false, shouldShowRationale = false)
+            assertEquals(CameraPermissionStatus.PERMANENTLY_DENIED, viewModel.uiState.value.permissionStatus)
+
+            // Granting in System Settings recovers on ON_RESUME
+            viewModel.onResume(hasCameraPermission = true, shouldShowRationale = false)
+            assertEquals(CameraPermissionStatus.GRANTED, viewModel.uiState.value.permissionStatus)
+        }
+
+    @Test
+    fun frontOnlyDeviceFallback_propagatesActiveLensFacingToViewModelAndCapture() =
+        runTest(testDispatcher) {
+            cameraController.hasBackCamera = false
+            cameraController.hasFrontCamera = true
+            val viewModel = createViewModel()
+            viewModel.onPermissionStateEvaluated(granted = true, shouldShowRationale = false)
+
+            viewModel.onBindCamera()
+            advanceUntilIdle()
+
+            assertEquals(CameraBindState.Bound, viewModel.uiState.value.bindState)
+            assertEquals(CameraLensFacing.FRONT, viewModel.uiState.value.lensFacing)
+            assertFalse(viewModel.uiState.value.canSwitchLens)
+
+            // Re-invoking onBindCamera with the resolved lens & same bucket is a no-op (no double bind)
+            viewModel.onBindCamera()
+            advanceUntilIdle()
+            assertEquals(1, cameraController.bindRequests.size)
+
+            viewModel.onCapturePhoto(viewportAspectRatio = 0.75f)
+            advanceUntilIdle()
+
+            val capture = cameraController.captureInvocations.single()
+            assertEquals(CameraLensFacing.FRONT, capture.lensFacing)
+            assertTrue(capture.mirroredHorizontally)
+        }
 }
 
 private class FakeBoundedBitmapDecoder : BoundedBitmapDecoder {
@@ -469,7 +548,11 @@ private class FakeCameraDraftRepository : DraftRepository {
         return AppResult.Success(draft)
     }
 
-    override suspend fun createDraftFromSnap(snap: Snap): AppResult<Draft> = AppResult.Error(UnsupportedOperationException())
+    override suspend fun createDraftFromSnap(
+        snap: Snap,
+        draftId: String?,
+        initialAnnotations: AnnotationDoc,
+    ): AppResult<Draft> = AppResult.Error(UnsupportedOperationException())
 
     override suspend fun getDraft(draftId: String): AppResult<Draft?> = AppResult.Success(createdDrafts.firstOrNull { it.id == draftId })
 

@@ -166,6 +166,11 @@ class SettingsRobolectricTest {
         composeTestRule.onNodeWithTag("reset_settings_button").performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("confirm_reset_settings_button").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runBlocking {
+                settingsRepository.settings.first().cameraAspectRatio == CameraAspectRatio.RATIO_4_3
+            }
+        }
         composeTestRule.waitForIdle()
 
         runBlocking {

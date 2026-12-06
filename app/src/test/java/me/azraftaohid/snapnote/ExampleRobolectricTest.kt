@@ -221,7 +221,8 @@ class ExampleRobolectricTest {
     fun appName_and_captureToInstantTextFlow_worksImmediately() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("SnapNote Camera", appName)
+        val expectedAppName = if (BuildConfig.DEBUG) "SnapNote [Debug]" else "SnapNote Camera"
+        assertEquals(expectedAppName, appName)
 
         // 1. Shutter button and 1x/2x Zoom Pill are displayed on Camera Viewfinder
         waitForCameraBound()
