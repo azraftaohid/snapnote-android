@@ -2,7 +2,6 @@ package me.azraftaohid.snapnote.feature.camera
 
 import androidx.camera.view.PreviewView
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -18,7 +17,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,7 +25,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -40,10 +38,7 @@ import kotlin.math.roundToInt
 internal fun BoxScope.ViewfinderFrame(
     uiState: CameraUiState,
     selectedRatio: CameraAspectRatio,
-    maxWidth: Dp,
-    maxHeight: Dp,
-    containerWidthPx: Float,
-    containerHeightPx: Float,
+    frameSize: DpSize,
     focusTapOffset: Offset?,
     focusRingScale: Float,
     showShutterFlash: Boolean,
@@ -51,42 +46,13 @@ internal fun BoxScope.ViewfinderFrame(
     onTapFocus: (Offset) -> Unit,
 ) {
     val density = LocalDensity.current
-    val viewportAspectRatio = containerWidthPx / containerHeightPx
-    val targetAspectRatio = selectedRatio.targetWidthOverHeight(containerWidthPx, containerHeightPx)
-
-    val (targetFrameWidthDp, targetFrameHeightDp) =
-        if (selectedRatio == CameraAspectRatio.FULL) {
-            maxWidth to maxHeight
-        } else {
-            if (targetAspectRatio > viewportAspectRatio) {
-                val w = maxWidth
-                val h = w / targetAspectRatio
-                w to h
-            } else {
-                val h = maxHeight
-                val w = h * targetAspectRatio
-                w to h
-            }
-        }
-
-    val animatedFrameWidth by animateDpAsState(
-        targetValue = targetFrameWidthDp,
-        animationSpec = tween(durationMillis = 220),
-        label = "viewfinder_frame_width",
-    )
-    val animatedFrameHeight by animateDpAsState(
-        targetValue = targetFrameHeightDp,
-        animationSpec = tween(durationMillis = 220),
-        label = "viewfinder_frame_height",
-    )
-
     val isLetterboxed = selectedRatio != CameraAspectRatio.FULL
 
     Box(
         modifier =
             Modifier
                 .align(Alignment.Center)
-                .size(width = animatedFrameWidth, height = animatedFrameHeight)
+                .size(width = frameSize.width, height = frameSize.height)
                 .then(
                     if (isLetterboxed) {
                         Modifier

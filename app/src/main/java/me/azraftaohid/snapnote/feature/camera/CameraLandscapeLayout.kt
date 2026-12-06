@@ -95,14 +95,19 @@ internal fun CameraLandscapeLayout(
                 val stageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val stageHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
                 stageAspectRatioRef[0] = stageWidthPx / stageHeightPx
+                val animatedFrameSize =
+                    rememberAnimatedViewfinderFrameSize(
+                        selectedRatio = settings.cameraAspectRatio,
+                        maxWidth = maxWidth,
+                        maxHeight = maxHeight,
+                        containerWidthPx = stageWidthPx,
+                        containerHeightPx = stageHeightPx,
+                    )
 
                 ViewfinderFrame(
                     uiState = uiState,
                     selectedRatio = settings.cameraAspectRatio,
-                    maxWidth = maxWidth,
-                    maxHeight = maxHeight,
-                    containerWidthPx = stageWidthPx,
-                    containerHeightPx = stageHeightPx,
+                    frameSize = animatedFrameSize,
                     focusTapOffset = focusTapOffset,
                     focusRingScale = focusRingScale,
                     showShutterFlash = showShutterFlash,
@@ -110,27 +115,28 @@ internal fun CameraLandscapeLayout(
                     onTapFocus = onTapFocus,
                 )
 
-                Column(
-                    modifier =
-                        Modifier
-                            .align(Alignment.BottomCenter)
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
+                LandscapeZoomOverlay(
+                    animatedFrameHeight = animatedFrameSize.height,
                 ) {
-                    CameraSnackbarHost(
-                        snackbarHostState = snackbarHostState,
-                        modifier = Modifier.padding(bottom = 6.dp),
-                    )
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CameraSnackbarHost(
+                            snackbarHostState = snackbarHostState,
+                            modifier = Modifier.padding(bottom = 6.dp),
+                        )
 
-                    ZoomTogglePill(
-                        zoomOptions = uiState.supportedZoomOptions,
-                        currentZoom = uiState.selectedZoomRatio,
-                        enabled =
-                            uiState.hasCameraPermission &&
-                                uiState.bindState == CameraBindState.Bound &&
-                                !uiState.isBusy,
-                        onSelectZoom = onSelectZoom,
-                    )
+                        ZoomTogglePill(
+                            zoomOptions = uiState.supportedZoomOptions,
+                            currentZoom = uiState.selectedZoomRatio,
+                            enabled =
+                                uiState.hasCameraPermission &&
+                                    uiState.bindState == CameraBindState.Bound &&
+                                    !uiState.isBusy,
+                            onSelectZoom = onSelectZoom,
+                        )
+                    }
                 }
 
                 if (!uiState.hasCameraPermission || uiState.bindState is CameraBindState.Error) {

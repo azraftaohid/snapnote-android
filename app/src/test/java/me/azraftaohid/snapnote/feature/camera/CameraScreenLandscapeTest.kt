@@ -23,6 +23,7 @@ import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
+import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -227,6 +228,68 @@ class CameraScreenLandscapeTest {
             .onNodeWithTag("retry_camera_bind_button")
             .assertTouchSizeAtLeast(48.dp)
             .assertHasClickAction()
+    }
+
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun landscapeCamera_allAspectRatios_zoomPillStaysInsideViewfinderFrame() {
+        for (ratio in CameraAspectRatio.entries) {
+            runBlocking {
+                settingsRepository.updateCameraAspectRatio(ratio)
+            }
+            fakeCameraController.reset()
+
+            composeTestRule.activityRule.scenario.recreate()
+            composeTestRule.waitForIdle()
+            composeTestRule.waitUntil(timeoutMillis = 5_000) {
+                Shadows.shadowOf(Looper.getMainLooper()).idle()
+                fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+            }
+            composeTestRule.waitForIdle()
+
+            val frameBounds =
+                composeTestRule
+                    .onNodeWithTag("viewfinder_frame_container")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            val pillBounds =
+                composeTestRule
+                    .onNodeWithTag("zoom_toggle_pill")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+
+            val tolerancePx = 1f
+            assertTrue(
+                "[$ratio] pill left (${pillBounds.left}) < frame left (${frameBounds.left})",
+                pillBounds.left >= frameBounds.left - tolerancePx,
+            )
+            assertTrue(
+                "[$ratio] pill right (${pillBounds.right}) > frame right (${frameBounds.right})",
+                pillBounds.right <= frameBounds.right + tolerancePx,
+            )
+            assertTrue(
+                "[$ratio] pill top (${pillBounds.top}) < frame top (${frameBounds.top})",
+                pillBounds.top >= frameBounds.top - tolerancePx,
+            )
+            assertTrue(
+                "[$ratio] pill bottom (${pillBounds.bottom}) > frame bottom (${frameBounds.bottom})",
+                pillBounds.bottom <= frameBounds.bottom + tolerancePx,
+            )
+
+            composeTestRule
+                .onNodeWithTag("zoom_option_1_0x")
+                .assertIsDisplayed()
+                .assertTouchSizeAtLeast(48.dp)
+            composeTestRule
+                .onNodeWithTag("zoom_option_2_0x")
+                .assertIsDisplayed()
+                .assertTouchSizeAtLeast(48.dp)
+                .performClick()
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("zoom_option_2_0x").assertIsSelected()
+        }
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

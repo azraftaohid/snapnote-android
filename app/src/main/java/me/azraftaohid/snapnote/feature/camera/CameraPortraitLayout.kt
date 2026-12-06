@@ -84,15 +84,20 @@ internal fun BoxScope.CameraPortraitLayout(
 ) {
     val settings = uiState.settings
     val viewportAspectRatio = containerWidthPx / containerHeightPx
+    val animatedFrameSize =
+        rememberAnimatedViewfinderFrameSize(
+            selectedRatio = settings.cameraAspectRatio,
+            maxWidth = maxWidth,
+            maxHeight = maxHeight,
+            containerWidthPx = containerWidthPx,
+            containerHeightPx = containerHeightPx,
+        )
 
     // 1. Framed WYSIWYG Viewfinder Viewport
     ViewfinderFrame(
         uiState = uiState,
         selectedRatio = settings.cameraAspectRatio,
-        maxWidth = maxWidth,
-        maxHeight = maxHeight,
-        containerWidthPx = containerWidthPx,
-        containerHeightPx = containerHeightPx,
+        frameSize = animatedFrameSize,
         focusTapOffset = focusTapOffset,
         focusRingScale = focusRingScale,
         showShutterFlash = showShutterFlash,
@@ -139,139 +144,156 @@ internal fun BoxScope.CameraPortraitLayout(
         onOpenSettings = onOpenSettings,
     )
 
-    // 3. Bottom Shutter Deck (single bottom inset strategy: navigationBarsPadding)
-    Column(
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .align(Alignment.BottomCenter)
-                .navigationBarsPadding()
-                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        CameraSnackbarHost(
-            snackbarHostState = snackbarHostState,
-            modifier = Modifier.padding(bottom = 8.dp),
-        )
-
-        if (settings.showWorkflowHints) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = Color(0xCC12151E),
-                modifier = Modifier.padding(bottom = 12.dp),
+    // 3. Floating Zoom/Snackbar + Persistent Bottom Controls Deck
+    PortraitZoomAndControlsOverlay(
+        animatedFrameHeight = animatedFrameSize.height,
+        floatingZoomContent = {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(horizontal = 20.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Box(
+                CameraSnackbarHost(
+                    snackbarHostState = snackbarHostState,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+
+                ZoomTogglePill(
+                    zoomOptions = uiState.supportedZoomOptions,
+                    currentZoom = uiState.selectedZoomRatio,
+                    enabled =
+                        uiState.hasCameraPermission &&
+                            uiState.bindState == CameraBindState.Bound &&
+                            !uiState.isBusy,
+                    onSelectZoom = onSelectZoom,
+                )
+            }
+        },
+        persistentControlsContent = {
+            Column(
+                modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .navigationBarsPadding()
+                        .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
+                        .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
+                        .testTag("camera_portrait_bottom_controls"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (settings.showWorkflowHints) {
+                    Surface(
+                        shape = RoundedCornerShape(50),
+                        color = Color(0xCC12151E),
                         modifier =
                             Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(ShutterAmber),
-                    )
-                    Text(
-                        text =
-                            stringResource(
-                                when (settings.postCaptureBehavior) {
-                                    PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_hint_instant_text
-                                    PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_hint_freehand_sketch
-                                    PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_hint_ask_every_time
-                                },
-                            ),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.92f),
-                    )
-                }
-            }
-        }
-
-        ZoomTogglePill(
-            zoomOptions = uiState.supportedZoomOptions,
-            currentZoom = uiState.selectedZoomRatio,
-            enabled =
-                uiState.hasCameraPermission &&
-                    uiState.bindState == CameraBindState.Bound &&
-                    !uiState.isBusy,
-            onSelectZoom = onSelectZoom,
-            modifier = Modifier.padding(bottom = 14.dp),
-        )
-
-        Row(
-            modifier =
-                Modifier
-                    .widthIn(max = 500.dp)
-                    .fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                HudCircleIconButton(
-                    icon = Icons.Default.PhotoLibrary,
-                    contentDescription = stringResource(R.string.import_from_gallery),
-                    active = false,
-                    sizeDp = 54,
-                    enabled = !uiState.isBusy,
-                    testTag = "import_photo_button",
-                    onClick = onImportPhoto,
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = stringResource(R.string.camera_action_import),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = Color.White.copy(alpha = 0.8f),
-                )
-            }
-
-            ShutterReleaseButton(
-                postCaptureBehavior = settings.postCaptureBehavior,
-                isCapturing = uiState.isCapturing,
-                enabled = uiState.canCapture,
-                onClick = { onShutterClick(viewportAspectRatio) },
-            )
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    HudCircleIconButton(
-                        icon = Icons.Default.Cameraswitch,
-                        contentDescription = stringResource(R.string.switch_camera),
-                        active = false,
-                        sizeDp = 54,
-                        enabled = uiState.canSwitchLens && !uiState.isBusy,
-                        testTag = "switch_camera_lens_button",
-                        onClick = onToggleLens,
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.camera_action_flip),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                    )
+                                .padding(bottom = 12.dp)
+                                .testTag("camera_workflow_hint_pill"),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier =
+                                    Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(ShutterAmber),
+                            )
+                            Text(
+                                text =
+                                    stringResource(
+                                        when (settings.postCaptureBehavior) {
+                                            PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_hint_instant_text
+                                            PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_hint_freehand_sketch
+                                            PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_hint_ask_every_time
+                                        },
+                                    ),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontSize = 12.sp,
+                                color = Color.White.copy(alpha = 0.92f),
+                            )
+                        }
+                    }
                 }
 
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    SnapsBadgedButton(
-                        savedSnapCount = uiState.savedSnapCount,
-                        sizeDp = 54,
-                        onClick = onOpenRecentCaptures,
+                Row(
+                    modifier =
+                        Modifier
+                            .widthIn(max = 500.dp)
+                            .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        HudCircleIconButton(
+                            icon = Icons.Default.PhotoLibrary,
+                            contentDescription = stringResource(R.string.import_from_gallery),
+                            active = false,
+                            sizeDp = 54,
+                            enabled = !uiState.isBusy,
+                            testTag = "import_photo_button",
+                            onClick = onImportPhoto,
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = stringResource(R.string.camera_action_import),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = Color.White.copy(alpha = 0.8f),
+                        )
+                    }
+
+                    ShutterReleaseButton(
+                        postCaptureBehavior = settings.postCaptureBehavior,
+                        isCapturing = uiState.isCapturing,
+                        enabled = uiState.canCapture,
+                        onClick = { onShutterClick(viewportAspectRatio) },
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = stringResource(R.string.camera_action_snaps),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = Color.White.copy(alpha = 0.8f),
-                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            HudCircleIconButton(
+                                icon = Icons.Default.Cameraswitch,
+                                contentDescription = stringResource(R.string.switch_camera),
+                                active = false,
+                                sizeDp = 54,
+                                enabled = uiState.canSwitchLens && !uiState.isBusy,
+                                testTag = "switch_camera_lens_button",
+                                onClick = onToggleLens,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.camera_action_flip),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.8f),
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            SnapsBadgedButton(
+                                savedSnapCount = uiState.savedSnapCount,
+                                sizeDp = 54,
+                                onClick = onOpenRecentCaptures,
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = stringResource(R.string.camera_action_snaps),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = Color.White.copy(alpha = 0.8f),
+                            )
+                        }
+                    }
                 }
             }
-        }
-    }
+        },
+    )
 
     // 4. Permission or Bind Error overlay positioned clear of top HUD & bottom shutter deck
     if (!uiState.hasCameraPermission || uiState.bindState is CameraBindState.Error) {
