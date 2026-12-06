@@ -7,10 +7,10 @@ description: "Load when creating, moving, or editing SnapNote Kotlin packages, V
 ## Package Boundaries
 | Package | Contains | May depend on |
 | :--- | :--- | :--- |
-| `core.model` | Pure Kotlin data/enums: `Snap`, `AnnotationDoc`, `TextOverlay`, `Stroke`, `Settings` | nothing (no `android.*`, no Compose, no display strings) |
+| `core.model` | Pure Kotlin data/enums: `Snap`, `AnnotationDoc`, `TextOverlayItem`, `SketchStroke`, `SnapNoteSettings` | nothing (no `android.*`, no Compose, no display strings) |
 | `core.common` | Dispatcher qualifiers, `Clock`, `AppResult` | `core.model` |
 | `core.database` / `core.datastore` | Room db, entities, DAOs / Preferences DataStore + mappers | `core.model`, `core.common` |
-| `core.storage` | `SnapFileStore` (relative UUID files, atomic writes) | `core.common` |
+| `core.storage` | `SnapFileStore` (relative UUID files, atomic writes), `StrokeCodec`, `StrokeSimplifier` | `core.common` |
 | `core.media` / `core.rendering` | Decoder, EXIF, MediaStore, share / `FontProvider`, `AnnotationRenderer` (`android.graphics` only) | `core.model`, `core.common`, `core.storage` |
 | `core.data` | Repositories (`SnapRepository`, `DraftRepository`, `SettingsRepository`) behind interfaces | non-UI `core.*` |
 | `core.designsystem` | Theme, `@StringRes` enum label mappers, `FontProvider` Compose bridge, shared UI | `core.model`, `core.rendering` (`FontProvider`) |
@@ -18,7 +18,7 @@ description: "Load when creating, moving, or editing SnapNote Kotlin packages, V
 | `navigation` | `@Serializable` NavKeys, `NavDisplay` host | `feature.*` |
 - DO NOT import one `feature.*` from another; cross-feature flow = NavKey + callback lambdas from the host.
 - DO NOT import `androidx.compose.*` in `core.model|common|database|datastore|storage|media|rendering|data`
-  (enforced by `ArchitectureBoundaryTest`). Extract enum `@StringRes` labels into `core.designsystem` in P1.
+  (enforced by `ArchitectureBoundaryTest`). Keep enum `@StringRes` labels in `core.designsystem`.
 - Load `res/font/*.ttf` Typefaces from one `FontProvider` injected into both `AnnotationRenderer` and Studio's live
   text field — no duplicate font mappers.
 - Guideline: aim to keep new/edited files ≤ 500 lines (split Route / Screen / components / ViewModel); not a test gate.
@@ -29,7 +29,7 @@ description: "Load when creating, moving, or editing SnapNote Kotlin packages, V
 - UI sends intents (ViewModel functions); no business logic or repository calls in composables.
 - One-off effects (navigate, share, snackbar) are UiState fields acknowledged by an `onXHandled()` intent.
   Never pass `Context`, `Activity`, or callbacks into ViewModels; `@ApplicationContext` only inside `core.*`.
-- Every async op on a session captures its key (`draftId`) and drops its result if the key changed (C-3 class).
+- Every async op on a session captures its key (`draftId`) and drops its result if the key changed.
 - Repositories return `AppResult` and explicitly rethrow `CancellationException` (never swallow it). No I/O exception
   may escape `viewModelScope.launch`. OOM prevention is the contract (bounded decode + single active bitmap), not
   catching `OutOfMemoryError` as guaranteed recovery.
@@ -43,7 +43,7 @@ description: "Load when creating, moving, or editing SnapNote Kotlin packages, V
 
 ## Navigation 3
 - Keys: `@Serializable data object CameraKey|CapturesKey|SettingsKey : NavKey`,
-  `@Serializable data class StudioKey(val draftId: String, val snapId: String?) : NavKey`. IDs only, never Bitmaps.
+  `@Serializable data class StudioKey(val draftId: String, val snapId: String? = null) : NavKey`. IDs only, never Bitmaps.
 - Host: `rememberNavBackStack(CameraKey)` + `NavDisplay(entryDecorators = listOf(rememberSaveableStateHolderNavEntryDecorator(), rememberViewModelStoreNavEntryDecorator()))`.
 - `NavDisplay.onBack` handles screen pops; Studio keeps a Studio-local `BackHandler` to close active text editing,
   confirm discard when `isDirty`, and block Back while `isSaving`.

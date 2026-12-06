@@ -1,6 +1,6 @@
 # SnapNote Camera
 
-Take a photo and immediately type notes or draw on it—no switching apps. Great for recording measurements, marking details, and sharing quick visual notes.
+Offline Android camera that opens text or sketch annotation tools right after capture and saves editable snaps on-device—great for recording measurements, marking details, and sharing quick visual notes.
 
 ## Screenshots
 
@@ -10,19 +10,28 @@ Take a photo and immediately type notes or draw on it—no switching apps. Great
 
 ## Features
 
-- **Instant Notes & Sketching**: Opens text input or drawing tools right after you snap a photo—or lets you choose each time.
-- **Flexible Text & Brushes**: Drag, pinch-to-resize, and style text labels, or sketch with pen, highlighter, arrows, and glow brushes.
-- **Everyday Camera Controls**: Pick your aspect ratio (`4:3`, `16:9`, `1:1`, `Full`), toggle flash (`Off`, `On`, `Auto`), switch lenses, zoom (`1x`/`2x`), tap to focus, or import a photo from your gallery.
-- **Re-edit Anytime**: Reopen saved photos in **Recent Captures** to change text or drawings later, save to your phone gallery, or share directly.
-- **Customizable Defaults**: Set your preferred post-capture action, text style, brush, aspect ratio, grid, and optional date/time stamp in **Settings**.
+- **Instant Notes & Sketching**: Opens text input with keyboard, freehand drawing, or a tool chooser immediately after capture.
+- **Flexible Text & Brushes**: Drag, pinch-to-resize, and style text labels (`Glass Pill`, `Solid Tag`, `Clean Shadow`, `Stamp Box` across 4 bundled fonts), or draw with `Ink Pen`, `Highlighter`, `Arrow`, and `Neon Glow` brushes with undo/redo.
+- **Camera & Gallery Import**: Switch aspect ratios (`4:3`, `16:9`, `1:1`, `Full`), toggle flash (`Off`, `On`, `Auto`), flip lenses, zoom (`1x`/`2x` and pinch), tap to focus, or import existing photos from the system photo picker while preserving their native aspect ratio.
+- **Editable On-Device Snaps**: Reopen saved snaps from **Recent Captures** to edit annotations later, export rendered JPEGs to `Pictures/SnapNote`, or share via Android's share sheet.
+- **Customizable Defaults**: Configure post-capture behavior, default text/brush styles, aspect ratio, composition grid, haptics, and optional date/time stamps in **Settings**.
+- **100% Offline**: No network permissions, analytics, or cloud uploads—all snaps and drafts stay on-device.
 
-## Install
+## Requirements & Permissions
 
-**Requirements:** Android 10 (API 29) or higher.
+- **Android**: `minSdk 29` (Android 10) or higher (`targetSdk 36`).
+- **Camera (`android.permission.CAMERA`)**: The app's sole permission, used to capture photos. You can still import and annotate existing photos without granting camera access.
 
-- **From Releases:** Download the latest `.apk` file from the **Releases** section on GitHub and open it on your Android device to install.
-- **From Source:** Clone this repository, open it in **Android Studio**, connect your Android device, and click **Run**.
+## Build & Verify
 
-## Permissions
+Requires **JDK 21** and the Gradle wrapper (`./gradlew`).
 
-- **Camera**: Needed to take photos. You can still import and annotate existing photos from your gallery without granting camera access.
+```bash
+# Run formatting, lint checks, and all JVM unit/Robolectric tests
+./gradlew ktlintCheck lintDebug lintRelease testDebugUnitTest
+
+# Build debug and release APKs
+./gradlew assembleDebug assembleRelease
+```
+
+To install from source via Android Studio, open the repository, connect an Android 10+ device or emulator, and click **Run**.
