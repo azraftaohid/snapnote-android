@@ -1,16 +1,52 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+*.dex
+app/release/
+
+# Java / Kotlin / Class files
+*.class
+
+# Gradle & Build
+.gradle/
+.kotlin/
+build/
+**/build/
+out/
+
+# Android Studio / IntelliJ IDEA
 *.iml
-.gradle
-.kotlin
-/local.properties
-/.idea/
-.DS_Store
-/build
-/captures
-.externalNativeBuild
-.cxx
+*.ipr
+*.iws
+.idea/
+
+# Native / NDK
+.externalNativeBuild/
+.cxx/
+
+# Local configuration & Signing / Secrets
 local.properties
 .env
+.env.*
+!.env.example
 debug.keystore
 *.jks
 *.keystore
 keystore.properties
+
+# Captures, Profiling & Logs
+/captures
+*.hprof
+*.log
+hs_err_pid*
+replay_pid*
+
+# OS & Editor temporary files
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak
+*.swp
+*~
