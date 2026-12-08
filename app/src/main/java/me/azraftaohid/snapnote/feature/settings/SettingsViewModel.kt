@@ -3,6 +3,8 @@ package me.azraftaohid.snapnote.feature.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -11,8 +13,18 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import me.azraftaohid.snapnote.core.common.AppResult
+import me.azraftaohid.snapnote.core.common.ApplicationScope
+import me.azraftaohid.snapnote.core.common.IoDispatcher
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.data.backup.BackupError
+import me.azraftaohid.snapnote.core.data.backup.BackupOperation
+import me.azraftaohid.snapnote.core.data.backup.BackupOutcome
+import me.azraftaohid.snapnote.core.data.backup.BackupRepository
+import me.azraftaohid.snapnote.core.data.backup.BackupScope
+import me.azraftaohid.snapnote.core.data.backup.ImportMode
+import me.azraftaohid.snapnote.core.data.backup.ImportOptions
+import me.azraftaohid.snapnote.core.data.backup.ImportResult
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
@@ -26,22 +38,69 @@ class SettingsViewModel
     constructor(
         private val settingsRepository: SettingsRepository,
         private val snapRepository: SnapRepository,
+        private val backupRepository: BackupRepository,
+        @param:ApplicationScope private val appScope: CoroutineScope,
+        @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
     ) : ViewModel() {
         private val localState = MutableStateFlow(LocalSettingsState())
 
         val uiState: StateFlow<SettingsUiState> =
-            combine(settingsRepository.settings, localState) { settings, local ->
+            combine(
+                settingsRepository.settings,
+                localState,
+                backupRepository.operation,
+                backupRepository.outcome,
+            ) { settings, local, backupOp, backupOutcome ->
                 SettingsUiState(
                     settings = settings,
                     isClearingSnaps = local.isClearingSnaps,
                     snackbarEvent = local.snackbarEvent,
                     writeFailureCount = local.writeFailureCount,
+                    backupOperation = backupOp,
+                    importMode = local.importMode,
+                    restoreSettings = local.restoreSettings,
+                    showReplaceAllConfirm = local.showReplaceAllConfirm && backupOp is BackupOperation.AwaitingConfirm,
+                    backupMessage = local.localBackupMessage ?: backupOutcome?.toBackupMessage(),
                 )
             }.stateIn(
                 scope = viewModelScope,
                 started = SharingStarted.WhileSubscribed(5_000),
-                initialValue = SettingsUiState(),
+                initialValue =
+                    SettingsUiState(
+                        backupOperation = backupRepository.operation.value,
+                        backupMessage = backupRepository.outcome.value?.toBackupMessage(),
+                    ),
             )
+
+        init {
+            viewModelScope.launch {
+                var lastAwaitingConfirm: BackupOperation.AwaitingConfirm? =
+                    backupRepository.operation.value as? BackupOperation.AwaitingConfirm
+                backupRepository.operation.collect { op ->
+                    when (op) {
+                        is BackupOperation.AwaitingConfirm -> {
+                            if (op !== lastAwaitingConfirm) {
+                                lastAwaitingConfirm = op
+                                localState.update {
+                                    it.copy(
+                                        importMode = ImportMode.MERGE,
+                                        restoreSettings = true,
+                                        showReplaceAllConfirm = false,
+                                    )
+                                }
+                            }
+                        }
+
+                        else -> {
+                            lastAwaitingConfirm = null
+                            if (localState.value.showReplaceAllConfirm) {
+                                localState.update { it.copy(showReplaceAllConfirm = false) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         fun onSelectPostCaptureBehavior(behavior: PostCaptureBehavior) {
             updateSetting { settingsRepository.updatePostCaptureBehavior(behavior) }
@@ -100,6 +159,7 @@ class SettingsViewModel
         }
 
         fun onResetDefaults() {
+            if (isBackupBusyNow()) return
             viewModelScope.launch {
                 val result = settingsRepository.resetToDefaults()
                 val event =
@@ -112,7 +172,7 @@ class SettingsViewModel
         }
 
         fun onClearAllSnaps() {
-            if (localState.value.isClearingSnaps) return
+            if (localState.value.isClearingSnaps || isBackupBusyNow()) return
             viewModelScope.launch {
                 localState.update { it.copy(isClearingSnaps = true) }
                 val result =
@@ -134,6 +194,87 @@ class SettingsViewModel
             localState.update { it.copy(snackbarEvent = null) }
         }
 
+        fun suggestedFileName(scope: BackupScope): String = backupRepository.suggestedFileName(scope)
+
+        fun onExportUriSelected(
+            scope: BackupScope,
+            uri: String?,
+        ) {
+            if (uri == null) return
+            appScope.launch(ioDispatcher) {
+                backupRepository.export(scope, uri)
+            }
+        }
+
+        fun onImportUriSelected(uri: String?) {
+            if (uri == null) return
+            appScope.launch(ioDispatcher) {
+                backupRepository.inspect(uri)
+            }
+        }
+
+        fun onImportModeSelected(mode: ImportMode) {
+            localState.update { it.copy(importMode = mode, showReplaceAllConfirm = false) }
+        }
+
+        fun onRestoreSettingsToggled(enabled: Boolean) {
+            localState.update { it.copy(restoreSettings = enabled) }
+        }
+
+        fun onImportConfirmed() {
+            val pending = backupRepository.operation.value as? BackupOperation.AwaitingConfirm ?: return
+            val local = localState.value
+            if (pending.preview.scope == BackupScope.FULL && local.importMode == ImportMode.REPLACE_ALL) {
+                localState.update { it.copy(showReplaceAllConfirm = true) }
+                return
+            }
+            val options =
+                if (pending.preview.scope == BackupScope.CONFIG) {
+                    ImportOptions(mode = ImportMode.MERGE, restoreSettings = true)
+                } else {
+                    ImportOptions(mode = local.importMode, restoreSettings = local.restoreSettings)
+                }
+            appScope.launch(ioDispatcher) {
+                backupRepository.confirmImport(options)
+            }
+        }
+
+        fun onReplaceAllConfirmed() {
+            val restoreSettings = localState.value.restoreSettings
+            localState.update { it.copy(showReplaceAllConfirm = false) }
+            appScope.launch(ioDispatcher) {
+                backupRepository.confirmImport(
+                    ImportOptions(mode = ImportMode.REPLACE_ALL, restoreSettings = restoreSettings),
+                )
+            }
+        }
+
+        fun onReplaceAllCancelled() {
+            localState.update { it.copy(showReplaceAllConfirm = false) }
+            backupRepository.cancelPendingImport()
+        }
+
+        fun onImportCancelled() {
+            localState.update { it.copy(showReplaceAllConfirm = false) }
+            backupRepository.cancelPendingImport()
+        }
+
+        fun onBackupLaunchFailed() {
+            localState.update {
+                it.copy(localBackupMessage = BackupMessage.Error(BackupErrorKind.LAUNCH_FAILED))
+            }
+        }
+
+        fun onBackupMessageHandled() {
+            localState.update { it.copy(localBackupMessage = null) }
+            backupRepository.acknowledgeOutcome()
+        }
+
+        private fun isBackupBusyNow(): Boolean {
+            val op = backupRepository.operation.value
+            return op !is BackupOperation.Idle && op !is BackupOperation.AwaitingConfirm
+        }
+
         private fun updateSetting(block: suspend () -> AppResult<Unit>) {
             viewModelScope.launch {
                 if (block() is AppResult.Error) {
@@ -151,5 +292,53 @@ class SettingsViewModel
             val isClearingSnaps: Boolean = false,
             val snackbarEvent: SettingsSnackbarEvent? = null,
             val writeFailureCount: Int = 0,
+            val importMode: ImportMode = ImportMode.MERGE,
+            val restoreSettings: Boolean = true,
+            val showReplaceAllConfirm: Boolean = false,
+            val localBackupMessage: BackupMessage? = null,
         )
+    }
+
+internal fun BackupOutcome.toBackupMessage(): BackupMessage =
+    when (this) {
+        is BackupOutcome.Exported -> {
+            when (result.scope) {
+                BackupScope.CONFIG -> BackupMessage.ExportedSettings
+                BackupScope.FULL ->
+                    if (result.snapCount == 0) {
+                        BackupMessage.ExportedFullEmpty
+                    } else {
+                        BackupMessage.ExportedFull(result.snapCount)
+                    }
+            }
+        }
+
+        is BackupOutcome.Imported -> {
+            when (val r = result) {
+                is ImportResult.Success -> {
+                    when {
+                        r.importedSnaps > 0 -> BackupMessage.ImportedSnaps(r.importedSnaps, r.skippedSnaps)
+                        r.skippedSnaps > 0 -> BackupMessage.AllSnapsAlreadyPresent(r.skippedSnaps)
+                        r.settingsRestored -> BackupMessage.SettingsRestored
+                        else -> BackupMessage.ImportedSnaps(0, 0)
+                    }
+                }
+
+                is ImportResult.PartialSettingsFailed ->
+                    BackupMessage.PartialSettingsFailed(r.importedSnaps, r.skippedSnaps)
+            }
+        }
+
+        is BackupOutcome.Failed -> {
+            val kind =
+                when (error) {
+                    BackupError.NotABackup -> BackupErrorKind.NOT_A_BACKUP
+                    is BackupError.UnsupportedVersion -> BackupErrorKind.UNSUPPORTED_VERSION
+                    is BackupError.InvalidData -> BackupErrorKind.INVALID_DATA
+                    is BackupError.LimitExceeded -> BackupErrorKind.LIMIT_EXCEEDED
+                    BackupError.Busy -> BackupErrorKind.BUSY
+                    is BackupError.Io, BackupError.UnsupportedScope -> BackupErrorKind.GENERIC
+                }
+            BackupMessage.Error(kind)
+        }
     }

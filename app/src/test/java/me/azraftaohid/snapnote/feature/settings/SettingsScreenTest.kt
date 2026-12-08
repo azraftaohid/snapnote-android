@@ -13,6 +13,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -31,6 +33,10 @@ import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.data.backup.BackupOperation
+import me.azraftaohid.snapnote.core.data.backup.BackupScope
+import me.azraftaohid.snapnote.core.data.backup.FakeBackupRepository
+import me.azraftaohid.snapnote.core.data.backup.ImportPreview
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -59,9 +65,13 @@ class SettingsScreenTest {
     @Inject
     lateinit var snapRepository: SnapRepository
 
+    @Inject
+    lateinit var fakeBackupRepository: FakeBackupRepository
+
     @Before
     fun setUp() {
         hiltRule.inject()
+        fakeBackupRepository.reset()
         runBlocking {
             settingsRepository.resetToDefaults()
             snapRepository.clearAllSnaps()
@@ -70,6 +80,7 @@ class SettingsScreenTest {
 
     @After
     fun tearDown() {
+        fakeBackupRepository.reset()
         runBlocking {
             settingsRepository.resetToDefaults()
             snapRepository.clearAllSnaps()
@@ -358,5 +369,138 @@ class SettingsScreenTest {
         composeTestRule.activityRule.scenario.recreate()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithText("Reset all settings?").assertIsDisplayed()
+    }
+
+    @Test
+    fun backupSection_existsAndButtonsMeet48dpTargets() {
+        openSettings()
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("section_backup"))
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("section_backup").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("export_settings_button").assertIsDisplayed().assertTouchSizeAtLeast(48.dp)
+        composeTestRule.onNodeWithTag("export_all_button").assertIsDisplayed().assertTouchSizeAtLeast(48.dp)
+        composeTestRule.onNodeWithTag("import_backup_button").assertIsDisplayed().assertTouchSizeAtLeast(48.dp)
+    }
+
+    @Test
+    fun fullImportDialog_showsModeRowsAndSwitch_andReplaceAllOpensSecondDialogWithCount() {
+        openSettings()
+        val fullPreview =
+            ImportPreview(
+                scope = BackupScope.FULL,
+                snapCount = 7,
+                duplicateCount = 2,
+                existingSnapCount = 5,
+                hasSettings = true,
+            )
+        fakeBackupRepository.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("import_confirm_dialog").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        composeTestRule
+            .onNodeWithTag("import_mode_merge")
+            .assertIsDisplayed()
+            .assertIsSelected()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertTouchSizeAtLeast(48.dp)
+        composeTestRule
+            .onNodeWithTag("import_mode_replace")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertTouchSizeAtLeast(48.dp)
+        composeTestRule
+            .onNodeWithTag("import_restore_settings_switch")
+            .assertIsDisplayed()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+            .assertTouchSizeAtLeast(48.dp)
+
+        composeTestRule.onNodeWithTag("import_mode_replace").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("confirm_import_button").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("replace_all_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithText("5 existing snaps", substring = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("confirm_replace_all_button").assertIsDisplayed().assertTouchSizeAtLeast(48.dp)
+        composeTestRule.onNodeWithTag("cancel_replace_all_button").assertIsDisplayed().assertTouchSizeAtLeast(48.dp)
+    }
+
+    @Test
+    fun configImportDialog_hidesModeRowsAndSwitch() {
+        openSettings()
+        val configPreview =
+            ImportPreview(
+                scope = BackupScope.CONFIG,
+                snapCount = 0,
+                duplicateCount = 0,
+                existingSnapCount = 0,
+                hasSettings = true,
+            )
+        fakeBackupRepository.setOperation(BackupOperation.AwaitingConfirm(configPreview))
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("import_confirm_dialog").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        composeTestRule.onNodeWithTag("import_mode_merge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("import_mode_replace").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("import_restore_settings_switch").assertDoesNotExist()
+    }
+
+    @Test
+    fun fullImportDialog_andSelectedMode_surviveActivityRecreate() {
+        openSettings()
+        val fullPreview =
+            ImportPreview(
+                scope = BackupScope.FULL,
+                snapCount = 3,
+                duplicateCount = 0,
+                existingSnapCount = 2,
+                hasSettings = true,
+            )
+        fakeBackupRepository.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            runCatching {
+                composeTestRule.onNodeWithTag("import_confirm_dialog").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+
+        composeTestRule.onNodeWithTag("import_mode_replace").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("import_mode_replace").assertIsSelected()
+
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("import_confirm_dialog").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("import_mode_replace").assertIsSelected()
+    }
+
+    @Test
+    fun backupBusyState_disablesBackupClearAndResetButtons() {
+        openSettings()
+        fakeBackupRepository.setOperation(BackupOperation.Exporting)
+        composeTestRule.waitForIdle()
+
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("section_backup"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("export_settings_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("export_all_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("import_backup_button").assertIsNotEnabled()
+
+        list.performScrollToNode(hasTestTag("reset_settings_button"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("clear_all_snaps_button").assertIsNotEnabled()
+        composeTestRule.onNodeWithTag("reset_settings_button").assertIsNotEnabled()
     }
 }

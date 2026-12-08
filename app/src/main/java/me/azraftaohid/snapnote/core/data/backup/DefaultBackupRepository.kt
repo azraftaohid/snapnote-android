@@ -352,9 +352,9 @@ class DefaultBackupRepository
 
                 val (duplicateCount, existingSnapCount) =
                     storageLock.withLock {
-                        val existingIds = snapDao.getAllSnapIds().toSet()
-                        val duplicates = validatedSnaps.count { it.id in existingIds }
-                        duplicates to existingIds.size
+                        val existingActiveIds = snapDao.getActiveSnapIds().toSet()
+                        val duplicates = validatedSnaps.count { it.id in existingActiveIds }
+                        duplicates to existingActiveIds.size
                     }
 
                 val preview =
@@ -404,64 +404,63 @@ class DefaultBackupRepository
         ): ImportResult =
             withContext(ioDispatcher) {
                 storageLock.withLock {
-                    // Finalize pending deletes first so soft-deleted snaps with matching IDs can be restored.
-                    val pendingDeletes = snapDao.getPendingDeleteSnaps()
-                    for (entity in pendingDeletes) {
-                        snapDao.deleteSnapById(entity.id)
-                        fileStore.deleteSnapFile(entity.renderFile)
-                        fileStore.deleteSnapFile(entity.baseFile)
-                    }
-
-                    val toImport: List<ValidatedImportSnap>
-                    val skippedCount: Int
-                    when (options.mode) {
-                        ImportMode.MERGE -> {
-                            val existingIds = snapDao.getAllSnapIds().toSet()
-                            toImport = session.validatedSnaps.filter { it.id !in existingIds }
-                            skippedCount = session.validatedSnaps.size - toImport.size
+                    // Run the entire critical section non-cancellably so a cancellation during or
+                    // right after the Room transaction cannot trigger file rollback after commit.
+                    withContext(NonCancellable) {
+                        // Finalize pending deletes first so soft-deleted snaps with matching IDs can be restored.
+                        val pendingDeletes = snapDao.getPendingDeleteSnaps()
+                        for (entity in pendingDeletes) {
+                            snapDao.deleteSnapById(entity.id)
+                            fileStore.deleteSnapFile(entity.renderFile)
+                            fileStore.deleteSnapFile(entity.baseFile)
                         }
 
-                        ImportMode.REPLACE_ALL -> {
-                            toImport = session.validatedSnaps
-                            skippedCount = 0
-                        }
-                    }
-
-                    val movedFiles = mutableListOf<String>()
-                    val oldFilesToDelete: List<String> =
-                        try {
-                            val rows =
-                                if (toImport.isEmpty()) {
-                                    emptyList()
-                                } else {
-                                    val dir =
-                                        requireNotNull(session.stagingDir) {
-                                            "Missing staging directory for non-empty FULL import"
-                                        }
-                                    moveStagedSnapsAndBuildRows(toImport, dir, fileStore, movedFiles)
-                                }
-
-                            when (options.mode) {
-                                ImportMode.MERGE -> {
-                                    snapDao.insertImportedSnaps(rows)
-                                    emptyList()
-                                }
-
-                                ImportMode.REPLACE_ALL -> {
-                                    snapDao.replaceAllSnaps(rows)
-                                }
+                        val toImport: List<ValidatedImportSnap>
+                        val skippedCount: Int
+                        when (options.mode) {
+                            ImportMode.MERGE -> {
+                                val existingIds = snapDao.getAllSnapIds().toSet()
+                                toImport = session.validatedSnaps.filter { it.id !in existingIds }
+                                skippedCount = session.validatedSnaps.size - toImport.size
                             }
-                        } catch (t: Throwable) {
-                            withContext(NonCancellable) {
+
+                            ImportMode.REPLACE_ALL -> {
+                                toImport = session.validatedSnaps
+                                skippedCount = 0
+                            }
+                        }
+
+                        val movedFiles = mutableListOf<String>()
+                        val oldFilesToDelete: List<String> =
+                            try {
+                                val rows =
+                                    if (toImport.isEmpty()) {
+                                        emptyList()
+                                    } else {
+                                        val dir =
+                                            requireNotNull(session.stagingDir) {
+                                                "Missing staging directory for non-empty FULL import"
+                                            }
+                                        moveStagedSnapsAndBuildRows(toImport, dir, fileStore, movedFiles)
+                                    }
+
+                                when (options.mode) {
+                                    ImportMode.MERGE -> {
+                                        snapDao.insertImportedSnaps(rows)
+                                        emptyList()
+                                    }
+
+                                    ImportMode.REPLACE_ALL -> {
+                                        snapDao.replaceAllSnaps(rows)
+                                    }
+                                }
+                            } catch (t: Throwable) {
                                 movedFiles.forEach { fileName ->
                                     runCatching { fileStore.deleteSnapFile(fileName) }
                                 }
+                                throw t
                             }
-                            throw t
-                        }
 
-                    // Transaction committed: run post-commit cleanup and settings restore in NonCancellable.
-                    withContext(NonCancellable) {
                         oldFilesToDelete.forEach { oldFile ->
                             runCatching { fileStore.deleteSnapFile(oldFile) }
                         }

@@ -178,4 +178,71 @@
         <item quantity="one">Freehand sketch (%d stroke)</item>
         <item quantity="other">Freehand sketch (%d strokes)</item>
     </plurals>
+    <string name="settings_section_backup">Backup &amp; restore</string>
+    <string name="backup_export_settings">Export settings</string>
+    <string name="backup_export_all">Export everything</string>
+    <string name="backup_export_all_subtitle">Settings and all saved snaps</string>
+    <string name="backup_import">Import backup</string>
+    <string name="backup_unencrypted_notice">Backup files are not encrypted. Keep them in a private location.</string>
+    <string name="backup_status_exporting">Exporting backup…</string>
+    <string name="backup_status_inspecting">Checking backup…</string>
+    <string name="backup_status_importing">Importing backup…</string>
+    <string name="backup_import_config_dialog_title">Restore settings?</string>
+    <string name="backup_import_config_dialog_message">Restore settings from this backup?</string>
+    <string name="backup_import_full_dialog_title">Import backup</string>
+    <plurals name="backup_import_preview_snaps">
+        <item quantity="one">%d snap in backup</item>
+        <item quantity="other">%d snaps in backup</item>
+    </plurals>
+    <plurals name="backup_import_preview_duplicates">
+        <item quantity="one">%d already on this device</item>
+        <item quantity="other">%d already on this device</item>
+    </plurals>
+    <string name="backup_import_mode_merge_title">Merge</string>
+    <string name="backup_import_mode_merge_subtitle">Add new snaps and skip ones already on this device</string>
+    <string name="backup_import_mode_replace_title">Replace all</string>
+    <string name="backup_import_mode_replace_subtitle">Remove existing snaps and restore only this backup</string>
+    <string name="backup_import_restore_settings_title">Also restore settings</string>
+    <string name="backup_import_restore_settings_subtitle">Apply saved preferences after importing snaps</string>
+    <string name="backup_import_confirm_action">Import</string>
+    <string name="backup_restore_confirm_action">Restore</string>
+    <string name="backup_replace_all_dialog_title">Replace all snaps?</string>
+    <plurals name="backup_replace_all_dialog_message">
+        <item quantity="one">This will remove %d existing snap from SnapNote. Photos already saved to your gallery won\'t be affected.</item>
+        <item quantity="other">This will remove %d existing snaps from SnapNote. Photos already saved to your gallery won\'t be affected.</item>
+    </plurals>
+    <string name="backup_replace_all_dialog_message_empty">Replace your SnapNote library with this backup? Photos already saved to your gallery won\'t be affected.</string>
+    <string name="backup_replace_all_confirm_action">Replace all</string>
+    <string name="backup_exported_settings_snackbar">Exported settings.</string>
+    <plurals name="backup_exported_full_snackbar">
+        <item quantity="one">Exported %d snap and settings.</item>
+        <item quantity="other">Exported %d snaps and settings.</item>
+    </plurals>
+    <string name="backup_exported_full_empty_snackbar">Exported settings, no snaps.</string>
+    <plurals name="backup_imported_snaps_snackbar">
+        <item quantity="one">Imported %d snap.</item>
+        <item quantity="other">Imported %d snaps.</item>
+    </plurals>
+    <plurals name="backup_imported_count_part">
+        <item quantity="one">Imported %d snap</item>
+        <item quantity="other">Imported %d snaps</item>
+    </plurals>
+    <plurals name="backup_skipped_count_part">
+        <item quantity="one">%d already present skipped</item>
+        <item quantity="other">%d already present skipped</item>
+    </plurals>
+    <string name="backup_imported_with_skipped_format">%1$s, %2$s.</string>
+    <plurals name="backup_all_snaps_present_snackbar">
+        <item quantity="one">1 snap was already present.</item>
+        <item quantity="other">All %d snaps were already present.</item>
+    </plurals>
+    <string name="backup_settings_restored_snackbar">Settings restored.</string>
+    <string name="backup_partial_settings_failed_snackbar">Snaps imported, but settings couldn\'t be restored.</string>
+    <string name="backup_error_not_a_backup_snackbar">This file isn\'t a SnapNote backup.</string>
+    <string name="backup_error_unsupported_version_snackbar">This backup was created by a newer version of SnapNote.</string>
+    <string name="backup_error_invalid_data_snackbar">This backup is damaged or invalid.</string>
+    <string name="backup_error_limit_exceeded_snackbar">Not enough storage to complete this backup.</string>
+    <string name="backup_error_busy_snackbar">Another backup operation is already running.</string>
+    <string name="backup_error_launch_failed_snackbar">Couldn\'t open the file picker.</string>
+    <string name="backup_error_generic_snackbar">Backup operation failed. Please try again.</string>
 </resources>

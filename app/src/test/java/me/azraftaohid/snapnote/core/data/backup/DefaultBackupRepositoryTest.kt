@@ -326,6 +326,8 @@ class DefaultBackupRepositoryTest {
 
         override suspend fun getAllSnapIds(): List<String> = emptyList()
 
+        override suspend fun getActiveSnapIds(): List<String> = emptyList()
+
         override suspend fun getSnapWithAnnotations(snapId: String): SnapWithAnnotations? = null
 
         override suspend fun getSnapEntity(snapId: String): SnapEntity? = null

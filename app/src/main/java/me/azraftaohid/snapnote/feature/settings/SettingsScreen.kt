@@ -1,5 +1,7 @@
 package me.azraftaohid.snapnote.feature.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,6 +43,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -48,6 +51,8 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.data.backup.BackupScope
+import me.azraftaohid.snapnote.core.data.backup.ImportMode
 import me.azraftaohid.snapnote.core.designsystem.CoralAlert
 import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
@@ -65,6 +70,27 @@ fun SettingsRoute(
     viewModel: SettingsViewModel = hiltViewModel(),
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+    val exportConfigLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/zip"),
+        ) { uri ->
+            viewModel.onExportUriSelected(BackupScope.CONFIG, uri?.toString())
+        }
+
+    val exportFullLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.CreateDocument("application/zip"),
+        ) { uri ->
+            viewModel.onExportUriSelected(BackupScope.FULL, uri?.toString())
+        }
+
+    val importLauncher =
+        rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            viewModel.onImportUriSelected(uri?.toString())
+        }
 
     SettingsScreen(
         uiState = uiState,
@@ -86,6 +112,36 @@ fun SettingsRoute(
         onResetDefaults = viewModel::onResetDefaults,
         onClearAllSnaps = viewModel::onClearAllSnaps,
         onSnackbarHandled = viewModel::onSnackbarHandled,
+        onExportSettings = {
+            runCatching {
+                exportConfigLauncher.launch(viewModel.suggestedFileName(BackupScope.CONFIG))
+            }.onFailure {
+                viewModel.onBackupLaunchFailed()
+            }
+        },
+        onExportAll = {
+            runCatching {
+                exportFullLauncher.launch(viewModel.suggestedFileName(BackupScope.FULL))
+            }.onFailure {
+                viewModel.onBackupLaunchFailed()
+            }
+        },
+        onImportBackup = {
+            runCatching {
+                importLauncher.launch(
+                    arrayOf("application/zip", "application/x-zip-compressed", "application/octet-stream"),
+                )
+            }.onFailure {
+                viewModel.onBackupLaunchFailed()
+            }
+        },
+        onImportModeSelected = viewModel::onImportModeSelected,
+        onRestoreSettingsToggled = viewModel::onRestoreSettingsToggled,
+        onImportConfirmed = viewModel::onImportConfirmed,
+        onImportCancelled = viewModel::onImportCancelled,
+        onReplaceAllConfirmed = viewModel::onReplaceAllConfirmed,
+        onReplaceAllCancelled = viewModel::onReplaceAllCancelled,
+        onBackupMessageHandled = viewModel::onBackupMessageHandled,
     )
 }
 
@@ -110,7 +166,18 @@ fun SettingsScreen(
     onResetDefaults: () -> Unit,
     onClearAllSnaps: () -> Unit,
     onSnackbarHandled: () -> Unit,
+    onExportSettings: () -> Unit = {},
+    onExportAll: () -> Unit = {},
+    onImportBackup: () -> Unit = {},
+    onImportModeSelected: (ImportMode) -> Unit = {},
+    onRestoreSettingsToggled: (Boolean) -> Unit = {},
+    onImportConfirmed: () -> Unit = {},
+    onImportCancelled: () -> Unit = {},
+    onReplaceAllConfirmed: () -> Unit = {},
+    onReplaceAllCancelled: () -> Unit = {},
+    onBackupMessageHandled: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val settings = uiState.settings
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var showClearSnapsDialog by rememberSaveable { mutableStateOf(false) }
@@ -134,6 +201,17 @@ fun SettingsScreen(
             duration = SnackbarDuration.Short,
         )
         onSnackbarHandled()
+    }
+
+    LaunchedEffect(uiState.backupMessage) {
+        val backupMessage = uiState.backupMessage ?: return@LaunchedEffect
+        val message = formatBackupMessage(context.resources, backupMessage)
+        snackbarHostState.currentSnackbarData?.dismiss()
+        snackbarHostState.showSnackbar(
+            message = message,
+            duration = SnackbarDuration.Short,
+        )
+        onBackupMessageHandled()
     }
 
     val navAndHorizontalCutout =
@@ -231,10 +309,20 @@ fun SettingsScreen(
                 )
             }
 
+            item(key = "section_backup") {
+                BackupSection(
+                    operation = uiState.backupOperation,
+                    isBusy = uiState.isBackupBusy,
+                    onExportSettings = onExportSettings,
+                    onExportAll = onExportAll,
+                    onImportBackup = onImportBackup,
+                )
+            }
+
             item(key = "section_clear_snaps") {
                 OutlinedButton(
                     onClick = { showClearSnapsDialog = true },
-                    enabled = !uiState.isClearingSnaps,
+                    enabled = !uiState.isClearingSnaps && !uiState.isBackupBusy,
                     modifier =
                         Modifier
                             .widthIn(max = 640.dp)
@@ -261,6 +349,7 @@ fun SettingsScreen(
             item(key = "section_reset") {
                 OutlinedButton(
                     onClick = { showResetDialog = true },
+                    enabled = !uiState.isBackupBusy,
                     modifier =
                         Modifier
                             .widthIn(max = 640.dp)
@@ -319,4 +408,17 @@ fun SettingsScreen(
             },
         )
     }
+
+    BackupImportDialogs(
+        operation = uiState.backupOperation,
+        importMode = uiState.importMode,
+        restoreSettings = uiState.restoreSettings,
+        showReplaceAllConfirm = uiState.showReplaceAllConfirm,
+        onImportModeSelected = onImportModeSelected,
+        onRestoreSettingsToggled = onRestoreSettingsToggled,
+        onImportConfirmed = onImportConfirmed,
+        onImportCancelled = onImportCancelled,
+        onReplaceAllConfirmed = onReplaceAllConfirmed,
+        onReplaceAllCancelled = onReplaceAllCancelled,
+    )
 }

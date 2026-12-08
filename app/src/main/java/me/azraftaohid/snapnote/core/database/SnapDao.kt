@@ -27,6 +27,9 @@ interface SnapDao {
     @Query("SELECT id FROM snaps")
     suspend fun getAllSnapIds(): List<String>
 
+    @Query("SELECT id FROM snaps WHERE pendingDeleteAtMillis IS NULL")
+    suspend fun getActiveSnapIds(): List<String>
+
     @Transaction
     @Query("SELECT * FROM snaps WHERE id = :snapId")
     suspend fun getSnapWithAnnotations(snapId: String): SnapWithAnnotations?

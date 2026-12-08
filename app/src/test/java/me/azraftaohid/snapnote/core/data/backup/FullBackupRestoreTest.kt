@@ -945,6 +945,128 @@ class FullBackupRestoreTest {
             assertEquals(0, sourceDb.snapDao().getAllSnapIds().size)
         }
 
+    @Test
+    fun previewCounts_excludePendingDeleteSnaps_andMergeImportsThem() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val streamProvider = InMemoryDocumentStreamProvider()
+            val jpeg = createJpegBytes(48, 48, Color.RED)
+            val snapId = UUID.randomUUID().toString()
+
+            val targetLock = SnapStorageLock()
+            val targetSnapRepo = DefaultSnapRepository(targetDb.snapDao(), targetFiles, fixedClock, dispatcher, targetLock)
+            assertTrue(
+                targetSnapRepo.saveSnap(
+                    snapId = snapId,
+                    baseFileWriter = { it.write(jpeg) },
+                    renderFileWriter = { it.write(jpeg) },
+                    width = 48,
+                    height = 48,
+                    caption = "SoftDeleted",
+                    annotations = AnnotationDoc(),
+                ) is AppResult.Success,
+            )
+            assertTrue(targetSnapRepo.markPendingDelete(snapId) is AppResult.Success)
+
+            val uri = "content://test/pending-delete-preview.zip"
+            streamProvider.files[uri] =
+                buildFullZip(
+                    snapCount = 1,
+                    snapsJson =
+                        encodeSnaps(
+                            listOf(
+                                BackupSnapDto(
+                                    id = snapId,
+                                    createdAtMillis = 2000L,
+                                    updatedAtMillis = 2000L,
+                                    width = 48,
+                                    height = 48,
+                                    caption = "RestoredFromBackup",
+                                    base = BackupImageRefDto("images/b.jpg", sha256Hex(jpeg), jpeg.size.toLong()),
+                                    render = BackupImageRefDto("images/r.jpg", sha256Hex(jpeg), jpeg.size.toLong()),
+                                ),
+                            ),
+                        ),
+                    images = mapOf("images/b.jpg" to jpeg, "images/r.jpg" to jpeg),
+                )
+
+            val repo = createBackupRepo(targetDb, targetFiles, FakeSettingsRepo(), streamProvider, targetLock, dispatcher)
+            val preview = (repo.inspect(uri) as AppResult.Success).value
+            assertEquals(0, preview.existingSnapCount)
+            assertEquals(0, preview.duplicateCount)
+
+            val importResult = (repo.confirmImport(ImportOptions(mode = ImportMode.MERGE)) as AppResult.Success).value
+            assertEquals(ImportResult.Success(importedSnaps = 1, skippedSnaps = 0, settingsRestored = true), importResult)
+            val restored = targetDb.snapDao().getSnapEntity(snapId)
+            assertNotNull(restored)
+            assertNull(restored!!.pendingDeleteAtMillis)
+            assertEquals("RestoredFromBackup", restored.caption)
+        }
+
+    @Test
+    fun cancelDuringApplyTransaction_keepsCommittedRowsAndMovedFilesConsistent() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val streamProvider = InMemoryDocumentStreamProvider()
+            val jpeg = createJpegBytes(48, 48, Color.BLUE)
+            val snapId = UUID.randomUUID().toString()
+            val uri = "content://test/cancel-during-tx.zip"
+            streamProvider.files[uri] =
+                buildFullZip(
+                    snapCount = 1,
+                    snapsJson =
+                        encodeSnaps(
+                            listOf(
+                                BackupSnapDto(
+                                    id = snapId,
+                                    createdAtMillis = 2000L,
+                                    updatedAtMillis = 2000L,
+                                    width = 48,
+                                    height = 48,
+                                    caption = "CommittedOnCancel",
+                                    base = BackupImageRefDto("images/b.jpg", sha256Hex(jpeg), jpeg.size.toLong()),
+                                    render = BackupImageRefDto("images/r.jpg", sha256Hex(jpeg), jpeg.size.toLong()),
+                                ),
+                            ),
+                        ),
+                    images = mapOf("images/b.jpg" to jpeg, "images/r.jpg" to jpeg),
+                )
+
+            var jobToCancel: kotlinx.coroutines.Job? = null
+            val cancellingDao =
+                object : SnapDao by targetDb.snapDao() {
+                    override suspend fun insertImportedSnaps(rows: List<ImportedSnapRows>) {
+                        targetDb.snapDao().insertImportedSnaps(rows)
+                        jobToCancel?.cancel()
+                    }
+                }
+
+            val repo =
+                DefaultBackupRepository(
+                    settingsRepository = FakeSettingsRepo(),
+                    snapDao = cancellingDao,
+                    fileStore = targetFiles,
+                    bitmapDecoder = DefaultBoundedBitmapDecoder(context, dispatcher),
+                    storageLock = SnapStorageLock(),
+                    documentStreamProvider = streamProvider,
+                    archiveWriter = BackupArchiveWriter(),
+                    archiveReader = BackupArchiveReader(),
+                    clock = fixedClock,
+                    ioDispatcher = dispatcher,
+                )
+
+            assertTrue(repo.inspect(uri) is AppResult.Success)
+            val confirmJob = async { repo.confirmImport(ImportOptions(mode = ImportMode.MERGE)) }
+            jobToCancel = confirmJob
+            advanceUntilIdle()
+            runCatching { confirmJob.await() }
+
+            val entity = targetDb.snapDao().getSnapEntity(snapId)
+            assertNotNull("Committed row must remain present", entity)
+            assertTrue("Base file must remain present with committed row", targetFiles.resolveSnapFile(entity!!.baseFile).isFile)
+            assertTrue("Render file must remain present with committed row", targetFiles.resolveSnapFile(entity.renderFile).isFile)
+        }
+
     private suspend fun assertInspectRejected(
         dispatcher: CoroutineDispatcher,
         zip: ByteArray,

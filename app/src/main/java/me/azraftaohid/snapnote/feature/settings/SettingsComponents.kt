@@ -50,11 +50,12 @@ import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 @Composable
 internal fun SettingsSectionCard(
     title: String,
+    modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
     Card(
         modifier =
-            Modifier
+            modifier
                 .widthIn(max = 640.dp)
                 .fillMaxWidth(),
         shape = RoundedCornerShape(18.dp),
@@ -211,9 +212,11 @@ internal fun SettingsConfirmDialog(
     confirmTestTag: String,
     onDismiss: () -> Unit,
     onConfirm: () -> Unit,
+    dialogTestTag: String? = null,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = if (dialogTestTag != null) Modifier.testTag(dialogTestTag) else Modifier,
         containerColor = ObsidianSurface,
         titleContentColor = MaterialTheme.colorScheme.onSurface,
         textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -1,8 +1,11 @@
 package me.azraftaohid.snapnote.feature.settings
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
@@ -15,6 +18,17 @@ import kotlinx.coroutines.test.setMain
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
+import me.azraftaohid.snapnote.core.data.backup.BackupError
+import me.azraftaohid.snapnote.core.data.backup.BackupOperation
+import me.azraftaohid.snapnote.core.data.backup.BackupOperationKind
+import me.azraftaohid.snapnote.core.data.backup.BackupOutcome
+import me.azraftaohid.snapnote.core.data.backup.BackupScope
+import me.azraftaohid.snapnote.core.data.backup.ExportResult
+import me.azraftaohid.snapnote.core.data.backup.FakeBackupRepository
+import me.azraftaohid.snapnote.core.data.backup.ImportMode
+import me.azraftaohid.snapnote.core.data.backup.ImportOptions
+import me.azraftaohid.snapnote.core.data.backup.ImportPreview
+import me.azraftaohid.snapnote.core.data.backup.ImportResult
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
@@ -37,20 +51,32 @@ import java.io.OutputStream
 @OptIn(ExperimentalCoroutinesApi::class)
 class SettingsViewModelTest {
     private val testDispatcher = StandardTestDispatcher()
+    private lateinit var appScope: CoroutineScope
     private lateinit var fakeSettingsRepo: FakeSettingsRepository
     private lateinit var fakeSnapRepo: FakeSnapRepository
+    private lateinit var fakeBackupRepo: FakeBackupRepository
     private lateinit var viewModel: SettingsViewModel
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
+        appScope = CoroutineScope(SupervisorJob() + testDispatcher)
         fakeSettingsRepo = FakeSettingsRepository()
         fakeSnapRepo = FakeSnapRepository()
-        viewModel = SettingsViewModel(fakeSettingsRepo, fakeSnapRepo)
+        fakeBackupRepo = FakeBackupRepository()
+        viewModel =
+            SettingsViewModel(
+                settingsRepository = fakeSettingsRepo,
+                snapRepository = fakeSnapRepo,
+                backupRepository = fakeBackupRepo,
+                appScope = appScope,
+                ioDispatcher = testDispatcher,
+            )
     }
 
     @After
     fun tearDown() {
+        appScope.cancel()
         Dispatchers.resetMain()
     }
 
@@ -172,6 +198,178 @@ class SettingsViewModelTest {
 
             assertFalse(viewModel.uiState.value.isClearingSnaps)
             assertNull(viewModel.uiState.value.snackbarEvent)
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun backupIntents_delegateToRepositoryOnAppScope_andIgnoreNullUris() =
+        runTest(testDispatcher) {
+            val collectJob = launch { viewModel.uiState.collect() }
+
+            // Null URIs are no-ops
+            viewModel.onExportUriSelected(BackupScope.CONFIG, null)
+            viewModel.onImportUriSelected(null)
+            advanceUntilIdle()
+            assertEquals(0, fakeBackupRepo.exportCalls.size)
+            assertEquals(0, fakeBackupRepo.inspectCalls.size)
+
+            assertEquals("snapnote-config-20260101-1200.zip", viewModel.suggestedFileName(BackupScope.CONFIG))
+            assertEquals("snapnote-full-20260101-1200.zip", viewModel.suggestedFileName(BackupScope.FULL))
+
+            viewModel.onExportUriSelected(BackupScope.FULL, "content://doc/full.zip")
+            viewModel.onImportUriSelected("content://doc/import.zip")
+            advanceUntilIdle()
+
+            assertEquals(listOf(BackupScope.FULL to "content://doc/full.zip"), fakeBackupRepo.exportCalls)
+            assertEquals(listOf("content://doc/import.zip"), fakeBackupRepo.inspectCalls)
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun replaceAll_requiresSecondConfirmation_andCancelAtBothStepsCallsCancelPendingImport() =
+        runTest(testDispatcher) {
+            val collectJob = launch { viewModel.uiState.collect() }
+
+            val fullPreview =
+                ImportPreview(
+                    scope = BackupScope.FULL,
+                    snapCount = 4,
+                    duplicateCount = 1,
+                    existingSnapCount = 3,
+                    hasSettings = true,
+                )
+            fakeBackupRepo.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+            advanceUntilIdle()
+
+            // First step cancel
+            viewModel.onImportCancelled()
+            advanceUntilIdle()
+            assertEquals(1, fakeBackupRepo.cancelPendingCalls)
+
+            // Re-enter AwaitingConfirm, choose Replace All + disable restoreSettings
+            fakeBackupRepo.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+            advanceUntilIdle()
+            viewModel.onImportModeSelected(ImportMode.REPLACE_ALL)
+            viewModel.onRestoreSettingsToggled(false)
+            advanceUntilIdle()
+
+            // First confirm opens second dialog without calling confirmImport yet
+            viewModel.onImportConfirmed()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.uiState.value.showReplaceAllConfirm)
+            assertEquals(0, fakeBackupRepo.confirmImportCalls.size)
+
+            // Cancel at second step calls cancelPendingImport
+            viewModel.onReplaceAllCancelled()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.uiState.value.showReplaceAllConfirm)
+            assertEquals(2, fakeBackupRepo.cancelPendingCalls)
+
+            // Confirm all the way through Replace All
+            fakeBackupRepo.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+            advanceUntilIdle()
+            viewModel.onImportModeSelected(ImportMode.REPLACE_ALL)
+            viewModel.onRestoreSettingsToggled(false)
+            viewModel.onImportConfirmed()
+            advanceUntilIdle()
+            assertEquals(true, viewModel.uiState.value.showReplaceAllConfirm)
+
+            viewModel.onReplaceAllConfirmed()
+            advanceUntilIdle()
+            assertEquals(false, viewModel.uiState.value.showReplaceAllConfirm)
+            assertEquals(
+                listOf(ImportOptions(mode = ImportMode.REPLACE_ALL, restoreSettings = false)),
+                fakeBackupRepo.confirmImportCalls,
+            )
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun backupBusy_disablesClearAllSnapsAndResetDefaults() =
+        runTest(testDispatcher) {
+            val collectJob = launch { viewModel.uiState.collect() }
+
+            viewModel.onSelectPostCaptureBehavior(PostCaptureBehavior.ASK_EVERY_TIME)
+            advanceUntilIdle()
+
+            fakeBackupRepo.setOperation(BackupOperation.Exporting)
+            advanceUntilIdle()
+            assertEquals(true, viewModel.uiState.value.isBackupBusy)
+
+            viewModel.onClearAllSnaps()
+            viewModel.onResetDefaults()
+            advanceUntilIdle()
+
+            assertEquals(0, fakeSnapRepo.clearAllCalls)
+            assertEquals(PostCaptureBehavior.ASK_EVERY_TIME, viewModel.uiState.value.settings.postCaptureBehavior)
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun outcomesAndLaunchFailure_mapToExpectedBackupMessages_andAcknowledgeClears() =
+        runTest(testDispatcher) {
+            val collectJob = launch { viewModel.uiState.collect() }
+
+            val cases: List<Pair<BackupOutcome, BackupMessage>> =
+                listOf(
+                    BackupOutcome.Exported(ExportResult(BackupScope.CONFIG, 0, "u")) to BackupMessage.ExportedSettings,
+                    BackupOutcome.Exported(ExportResult(BackupScope.FULL, 5, "u")) to BackupMessage.ExportedFull(5),
+                    BackupOutcome.Exported(ExportResult(BackupScope.FULL, 0, "u")) to BackupMessage.ExportedFullEmpty,
+                    BackupOutcome.Imported(ImportResult.Success(3, 1, true)) to BackupMessage.ImportedSnaps(3, 1),
+                    BackupOutcome.Imported(ImportResult.Success(0, 4, true)) to BackupMessage.AllSnapsAlreadyPresent(4),
+                    BackupOutcome.Imported(ImportResult.Success(0, 0, true)) to BackupMessage.SettingsRestored,
+                    BackupOutcome.Imported(ImportResult.PartialSettingsFailed(2, 0)) to
+                        BackupMessage.PartialSettingsFailed(2, 0),
+                    BackupOutcome.Failed(BackupOperationKind.INSPECT, BackupError.NotABackup) to
+                        BackupMessage.Error(BackupErrorKind.NOT_A_BACKUP),
+                    BackupOutcome.Failed(BackupOperationKind.INSPECT, BackupError.UnsupportedVersion(9)) to
+                        BackupMessage.Error(BackupErrorKind.UNSUPPORTED_VERSION),
+                    BackupOutcome.Failed(BackupOperationKind.INSPECT, BackupError.InvalidData("bad")) to
+                        BackupMessage.Error(BackupErrorKind.INVALID_DATA),
+                    BackupOutcome.Failed(BackupOperationKind.INSPECT, BackupError.LimitExceeded("big")) to
+                        BackupMessage.Error(BackupErrorKind.LIMIT_EXCEEDED),
+                    BackupOutcome.Failed(BackupOperationKind.EXPORT, BackupError.Busy) to
+                        BackupMessage.Error(BackupErrorKind.BUSY),
+                    BackupOutcome.Failed(BackupOperationKind.EXPORT, BackupError.Io(IOException("disk"))) to
+                        BackupMessage.Error(BackupErrorKind.GENERIC),
+                )
+
+            cases.forEachIndexed { index, (outcome, expectedMessage) ->
+                fakeBackupRepo.setOutcome(outcome)
+                advanceUntilIdle()
+                assertEquals(expectedMessage, viewModel.uiState.value.backupMessage)
+
+                viewModel.onBackupMessageHandled()
+                advanceUntilIdle()
+                assertNull(viewModel.uiState.value.backupMessage)
+                assertEquals(index + 1, fakeBackupRepo.acknowledgeOutcomeCalls)
+            }
+
+            viewModel.onBackupLaunchFailed()
+            advanceUntilIdle()
+            assertEquals(BackupMessage.Error(BackupErrorKind.LAUNCH_FAILED), viewModel.uiState.value.backupMessage)
+            viewModel.onBackupMessageHandled()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.backupMessage)
+
+            collectJob.cancel()
+        }
+
+    @Test
+    fun backupCancellationException_propagatesWithoutSettingErrorOutcome() =
+        runTest(testDispatcher) {
+            val collectJob = launch { viewModel.uiState.collect() }
+            fakeBackupRepo.throwCancellationOnExport = true
+
+            viewModel.onExportUriSelected(BackupScope.CONFIG, "content://doc/cancel.zip")
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.backupMessage)
+            assertEquals(BackupOperation.Idle, viewModel.uiState.value.backupOperation)
 
             collectJob.cancel()
         }
