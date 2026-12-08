@@ -5,6 +5,7 @@ import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SettingsPatch
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
@@ -41,4 +42,8 @@ interface SettingsRepository {
     suspend fun updateShowWorkflowHints(enabled: Boolean): AppResult<Unit>
 
     suspend fun resetToDefaults(): AppResult<Unit>
+
+    suspend fun applyPatch(patch: SettingsPatch): AppResult<Unit>
+
+    suspend fun snapshotAsPatch(): AppResult<SettingsPatch>
 }

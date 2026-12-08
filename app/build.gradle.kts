@@ -127,6 +127,7 @@ dependencies {
   implementation(libs.kotlinx.coroutines.android)
   implementation(libs.kotlinx.coroutines.core)
   implementation(libs.kotlinx.serialization.core)
+  implementation(libs.kotlinx.serialization.json)
 
   ksp(libs.androidx.room.compiler)
   ksp(libs.hilt.compiler)

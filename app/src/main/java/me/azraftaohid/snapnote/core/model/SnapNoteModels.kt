@@ -114,6 +114,41 @@ data class SnapNoteSettings(
     }
 }
 
+data class SettingsPatch(
+    val postCaptureBehavior: PostCaptureBehavior? = null,
+    val autoShowKeyboardInTextMode: Boolean? = null,
+    val defaultTextBgStyle: TextBgStyle? = null,
+    val defaultTextFont: TextFontOption? = null,
+    val defaultTextSizeSp: Float? = null,
+    val defaultTextColorArgb: Int? = null,
+    val defaultBrushType: BrushType? = null,
+    val defaultBrushColorArgb: Int? = null,
+    val defaultBrushWidthDp: Float? = null,
+    val cameraAspectRatio: CameraAspectRatio? = null,
+    val autoStampTimestamp: Boolean? = null,
+    val showCompositionGrid: Boolean? = null,
+    val hapticFeedback: Boolean? = null,
+    val showWorkflowHints: Boolean? = null,
+)
+
+fun SnapNoteSettings.toPatch(): SettingsPatch =
+    SettingsPatch(
+        postCaptureBehavior = postCaptureBehavior,
+        autoShowKeyboardInTextMode = autoShowKeyboardInTextMode,
+        defaultTextBgStyle = defaultTextBgStyle,
+        defaultTextFont = defaultTextFont,
+        defaultTextSizeSp = defaultTextSizeSp,
+        defaultTextColorArgb = defaultTextColorArgb,
+        defaultBrushType = defaultBrushType,
+        defaultBrushColorArgb = defaultBrushColorArgb,
+        defaultBrushWidthDp = defaultBrushWidthDp,
+        cameraAspectRatio = cameraAspectRatio,
+        autoStampTimestamp = autoStampTimestamp,
+        showCompositionGrid = showCompositionGrid,
+        hapticFeedback = hapticFeedback,
+        showWorkflowHints = showWorkflowHints,
+    )
+
 data class AnnotationDoc(
     val textOverlays: List<TextOverlayItem> = emptyList(),
     val strokes: List<SketchStroke> = emptyList(),

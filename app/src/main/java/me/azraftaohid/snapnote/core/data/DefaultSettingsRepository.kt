@@ -2,6 +2,7 @@ package me.azraftaohid.snapnote.core.data
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.IoDispatcher
@@ -10,9 +11,11 @@ import me.azraftaohid.snapnote.core.datastore.SnapNotePreferencesDataSource
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SettingsPatch
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.toPatch
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -79,4 +82,9 @@ class DefaultSettingsRepository
             write { dataSource.updateShowWorkflowHints(enabled) }
 
         override suspend fun resetToDefaults(): AppResult<Unit> = write { dataSource.resetToDefaults() }
+
+        override suspend fun applyPatch(patch: SettingsPatch): AppResult<Unit> = write { dataSource.applyPatch(patch) }
+
+        override suspend fun snapshotAsPatch(): AppResult<SettingsPatch> =
+            runAppCatching { withContext(ioDispatcher) { dataSource.settings.first().toPatch() } }
     }

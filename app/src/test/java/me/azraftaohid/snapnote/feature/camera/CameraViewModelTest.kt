@@ -26,10 +26,12 @@ import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.Draft
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SettingsPatch
 import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.toPatch
 import me.azraftaohid.snapnote.core.storage.DefaultSnapFileStore
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -548,6 +550,10 @@ private class FakeCameraSettingsRepository : SettingsRepository {
         _settings.value = SnapNoteSettings()
         return AppResult.Success(Unit)
     }
+
+    override suspend fun applyPatch(patch: SettingsPatch): AppResult<Unit> = AppResult.Success(Unit)
+
+    override suspend fun snapshotAsPatch(): AppResult<SettingsPatch> = AppResult.Success(_settings.value.toPatch())
 }
 
 private class FakeCameraSnapRepository : SnapRepository {

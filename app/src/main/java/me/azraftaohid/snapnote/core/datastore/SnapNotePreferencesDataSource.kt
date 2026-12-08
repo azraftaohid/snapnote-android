@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.map
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SettingsPatch
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
@@ -158,5 +159,30 @@ class SnapNotePreferencesDataSource
 
         suspend fun resetToDefaults() {
             dataStore.edit { it.clear() }
+        }
+
+        suspend fun applyPatch(patch: SettingsPatch) {
+            dataStore.edit { prefs ->
+                patch.postCaptureBehavior?.let { prefs[Keys.POST_CAPTURE_BEHAVIOR] = it.name }
+                patch.autoShowKeyboardInTextMode?.let { prefs[Keys.AUTO_SHOW_KEYBOARD] = it }
+                patch.defaultTextBgStyle?.let { prefs[Keys.DEFAULT_TEXT_BG] = it.name }
+                patch.defaultTextFont?.let { prefs[Keys.DEFAULT_TEXT_FONT] = it.name }
+                patch.defaultTextSizeSp?.let {
+                    prefs[Keys.DEFAULT_TEXT_SIZE] =
+                        it.coerceIn(SnapNoteSettings.MIN_TEXT_SIZE_SP, SnapNoteSettings.MAX_TEXT_SIZE_SP)
+                }
+                patch.defaultTextColorArgb?.let { prefs[Keys.DEFAULT_TEXT_COLOR] = it }
+                patch.defaultBrushType?.let { prefs[Keys.DEFAULT_BRUSH_TYPE] = it.name }
+                patch.defaultBrushColorArgb?.let { prefs[Keys.DEFAULT_BRUSH_COLOR] = it }
+                patch.defaultBrushWidthDp?.let {
+                    prefs[Keys.DEFAULT_BRUSH_WIDTH] =
+                        it.coerceIn(SnapNoteSettings.MIN_BRUSH_WIDTH_DP, SnapNoteSettings.MAX_BRUSH_WIDTH_DP)
+                }
+                patch.cameraAspectRatio?.let { prefs[Keys.CAMERA_ASPECT_RATIO] = it.name }
+                patch.autoStampTimestamp?.let { prefs[Keys.AUTO_STAMP_TIMESTAMP] = it }
+                patch.showCompositionGrid?.let { prefs[Keys.SHOW_COMPOSITION_GRID] = it }
+                patch.hapticFeedback?.let { prefs[Keys.HAPTIC_FEEDBACK] = it }
+                patch.showWorkflowHints?.let { prefs[Keys.SHOW_WORKFLOW_HINTS] = it }
+            }
         }
     }

@@ -19,10 +19,12 @@ import me.azraftaohid.snapnote.core.model.AnnotationDoc
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SettingsPatch
 import me.azraftaohid.snapnote.core.model.Snap
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
+import me.azraftaohid.snapnote.core.model.toPatch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -259,6 +261,28 @@ class SettingsViewModelTest {
             }
 
         override suspend fun resetToDefaults(): AppResult<Unit> = mutate { SnapNoteSettings() }
+
+        override suspend fun applyPatch(patch: SettingsPatch): AppResult<Unit> =
+            mutate { current ->
+                current.copy(
+                    postCaptureBehavior = patch.postCaptureBehavior ?: current.postCaptureBehavior,
+                    autoShowKeyboardInTextMode = patch.autoShowKeyboardInTextMode ?: current.autoShowKeyboardInTextMode,
+                    defaultTextBgStyle = patch.defaultTextBgStyle ?: current.defaultTextBgStyle,
+                    defaultTextFont = patch.defaultTextFont ?: current.defaultTextFont,
+                    defaultTextSizeSp = patch.defaultTextSizeSp ?: current.defaultTextSizeSp,
+                    defaultTextColorArgb = patch.defaultTextColorArgb ?: current.defaultTextColorArgb,
+                    defaultBrushType = patch.defaultBrushType ?: current.defaultBrushType,
+                    defaultBrushColorArgb = patch.defaultBrushColorArgb ?: current.defaultBrushColorArgb,
+                    defaultBrushWidthDp = patch.defaultBrushWidthDp ?: current.defaultBrushWidthDp,
+                    cameraAspectRatio = patch.cameraAspectRatio ?: current.cameraAspectRatio,
+                    autoStampTimestamp = patch.autoStampTimestamp ?: current.autoStampTimestamp,
+                    showCompositionGrid = patch.showCompositionGrid ?: current.showCompositionGrid,
+                    hapticFeedback = patch.hapticFeedback ?: current.hapticFeedback,
+                    showWorkflowHints = patch.showWorkflowHints ?: current.showWorkflowHints,
+                )
+            }
+
+        override suspend fun snapshotAsPatch(): AppResult<SettingsPatch> = AppResult.Success(state.value.toPatch())
     }
 
     private class FakeSnapRepository : SnapRepository {
