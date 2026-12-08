@@ -7,6 +7,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
@@ -14,6 +15,14 @@ import kotlinx.coroutines.test.runTest
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.Clock
 import me.azraftaohid.snapnote.core.data.SettingsRepository
+import me.azraftaohid.snapnote.core.data.SnapStorageLock
+import me.azraftaohid.snapnote.core.database.SnapDao
+import me.azraftaohid.snapnote.core.database.SnapEntity
+import me.azraftaohid.snapnote.core.database.SnapWithAnnotations
+import me.azraftaohid.snapnote.core.database.StrokeEntity
+import me.azraftaohid.snapnote.core.database.TextOverlayEntity
+import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
+import me.azraftaohid.snapnote.core.media.DecodedBitmapResult
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
@@ -22,19 +31,26 @@ import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 import me.azraftaohid.snapnote.core.model.toPatch
+import me.azraftaohid.snapnote.core.storage.DefaultSnapFileStore
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.fail
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
+import java.io.File
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class DefaultBackupRepositoryTest {
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
     private val fixedClock =
         object : Clock {
             override fun nowMillis(): Long = 1_700_000_000_000L
@@ -70,7 +86,6 @@ class DefaultBackupRepositoryTest {
             repo.acknowledgeOutcome()
             assertNull(repo.outcome.value)
 
-            // Reset settings, then inspect & confirmImport
             settingsRepo.resetToDefaults()
             val inspectResult = repo.inspect(uri)
             assertTrue(inspectResult is AppResult.Success)
@@ -102,6 +117,24 @@ class DefaultBackupRepositoryTest {
             assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, settingsRepo.current.postCaptureBehavior)
             assertEquals(36f, settingsRepo.current.defaultTextSizeSp, 0.001f)
             assertEquals(false, settingsRepo.current.hapticFeedback)
+        }
+
+    @Test
+    fun exportSettingsSnapshotFailure_returnsErrorAndDeletesDocument() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val settingsRepo = FakeBackupSettingsRepository(failSnapshotWith = IOException("DataStore unreadable"))
+            val streamProvider = FakeDocumentStreamProvider()
+            val repo = createRepository(settingsRepo, streamProvider, dispatcher)
+
+            val uri = "content://test/failed-snapshot.zip"
+            val result = repo.export(BackupScope.CONFIG, uri)
+
+            assertTrue(result is AppResult.Error)
+            val error = ((result as AppResult.Error).cause as BackupException).error
+            assertTrue("Expected Io error, got $error", error is BackupError.Io)
+            assertEquals(listOf(uri), streamProvider.deletedUris)
+            assertEquals(BackupOperation.Idle, repo.operation.value)
         }
 
     @Test
@@ -170,7 +203,6 @@ class DefaultBackupRepositoryTest {
             repo.cancelPendingImport()
             assertEquals(BackupOperation.Idle, repo.operation.value)
 
-            // Confirming after cancel fails because pending session was discarded
             val confirmAfterCancel = repo.confirmImport()
             assertTrue(confirmAfterCancel is AppResult.Error)
             assertEquals(BackupOperation.Idle, repo.operation.value)
@@ -237,12 +269,107 @@ class DefaultBackupRepositoryTest {
     ): DefaultBackupRepository =
         DefaultBackupRepository(
             settingsRepository = settingsRepo,
+            snapDao = EmptyStubSnapDao(),
+            fileStore = DefaultSnapFileStore(tempFolder.root),
+            bitmapDecoder = AlwaysValidDecoder(),
+            storageLock = SnapStorageLock(),
             documentStreamProvider = streamProvider,
             archiveWriter = BackupArchiveWriter(),
             archiveReader = BackupArchiveReader(),
             clock = fixedClock,
             ioDispatcher = dispatcher,
         )
+
+    private class AlwaysValidDecoder : BoundedBitmapDecoder {
+        override suspend fun decodeFile(
+            file: File,
+            aspectRatio: CameraAspectRatio,
+            viewportAspectRatio: Float?,
+            maxDimensionPx: Int,
+        ): AppResult<DecodedBitmapResult> = AppResult.Error(UnsupportedOperationException())
+
+        override suspend fun decodeUri(
+            uriString: String,
+            aspectRatio: CameraAspectRatio,
+            viewportAspectRatio: Float?,
+            maxDimensionPx: Int,
+        ): AppResult<DecodedBitmapResult> = AppResult.Error(UnsupportedOperationException())
+
+        override suspend fun <T> decodeFileAndWriteJpeg(
+            file: File,
+            aspectRatio: CameraAspectRatio,
+            viewportAspectRatio: Float?,
+            maxDimensionPx: Int,
+            jpegQuality: Int,
+            persist: suspend (Int, Int, Long?, (OutputStream) -> Unit) -> AppResult<T>,
+        ): AppResult<T> = AppResult.Error(UnsupportedOperationException())
+
+        override suspend fun <T> decodeUriAndWriteJpeg(
+            uriString: String,
+            aspectRatio: CameraAspectRatio,
+            viewportAspectRatio: Float?,
+            maxDimensionPx: Int,
+            jpegQuality: Int,
+            persist: suspend (Int, Int, Long?, (OutputStream) -> Unit) -> AppResult<T>,
+        ): AppResult<T> = AppResult.Error(UnsupportedOperationException())
+
+        override suspend fun validateJpeg(
+            file: File,
+            maxDimensionPx: Int,
+        ): Boolean = true
+    }
+
+    private class EmptyStubSnapDao : SnapDao {
+        override fun observeActiveSnaps(): Flow<List<SnapWithAnnotations>> = emptyFlow()
+
+        override suspend fun getActiveSnapsWithAnnotations(): List<SnapWithAnnotations> = emptyList()
+
+        override suspend fun getAllSnapIds(): List<String> = emptyList()
+
+        override suspend fun getSnapWithAnnotations(snapId: String): SnapWithAnnotations? = null
+
+        override suspend fun getSnapEntity(snapId: String): SnapEntity? = null
+
+        override suspend fun getPendingDeleteSnaps(): List<SnapEntity> = emptyList()
+
+        override suspend fun getAllReferencedFiles(): List<String> = emptyList()
+
+        override suspend fun upsertSnap(snap: SnapEntity) = Unit
+
+        override suspend fun insertTextOverlays(overlays: List<TextOverlayEntity>) = Unit
+
+        override suspend fun insertStrokes(strokes: List<StrokeEntity>) = Unit
+
+        override suspend fun insertSnapsAbort(snaps: List<SnapEntity>) = Unit
+
+        override suspend fun insertTextOverlaysAbort(overlays: List<TextOverlayEntity>) = Unit
+
+        override suspend fun insertStrokesAbort(strokes: List<StrokeEntity>) = Unit
+
+        override suspend fun deleteTextOverlaysForSnap(snapId: String) = Unit
+
+        override suspend fun deleteStrokesForSnap(snapId: String) = Unit
+
+        override suspend fun updateGalleryUri(
+            snapId: String,
+            galleryUri: String,
+        ) = Unit
+
+        override suspend fun markPendingDelete(
+            snapId: String,
+            deletedAtMillis: Long,
+        ) = Unit
+
+        override suspend fun clearPendingDelete(snapId: String) = Unit
+
+        override suspend fun deleteSnapById(snapId: String) = Unit
+
+        override suspend fun deleteAllSnaps() = Unit
+
+        override suspend fun countTextOverlays(snapId: String): Int = 0
+
+        override suspend fun countStrokes(snapId: String): Int = 0
+    }
 
     private class FakeDocumentStreamProvider(
         private val failWriteMidway: Boolean = false,
@@ -287,6 +414,7 @@ class DefaultBackupRepositoryTest {
         initial: SnapNoteSettings = SnapNoteSettings(),
         private val snapshotGate: CompletableDeferred<Unit>? = null,
         private val throwCancellationOnSnapshot: Boolean = false,
+        private val failSnapshotWith: Throwable? = null,
     ) : SettingsRepository {
         private val state = MutableStateFlow(initial)
         override val settings: Flow<SnapNoteSettings> = state.asStateFlow()
@@ -353,6 +481,7 @@ class DefaultBackupRepositoryTest {
             if (throwCancellationOnSnapshot) {
                 throw CancellationException("Snapshot cancelled")
             }
+            failSnapshotWith?.let { return AppResult.Error(it) }
             return AppResult.Success(state.value.toPatch())
         }
     }

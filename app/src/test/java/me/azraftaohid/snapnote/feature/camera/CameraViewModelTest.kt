@@ -506,6 +506,11 @@ private class FakeBoundedBitmapDecoder : BoundedBitmapDecoder {
             out.write(byteArrayOf(1, 2, 3, 4))
         }
     }
+
+    override suspend fun validateJpeg(
+        file: File,
+        maxDimensionPx: Int,
+    ): Boolean = true
 }
 
 private class FakeCameraSettingsRepository : SettingsRepository {

@@ -56,6 +56,24 @@ interface SnapFileStore {
     fun purgeExpiredSharedFiles(cutoffMillis: Long): Int
 
     fun purgeExpiredTempFiles(cutoffMillis: Long): Int
+
+    fun createImportStagingDir(): File
+
+    fun writeStagedFile(
+        stagingDir: File,
+        writer: (OutputStream) -> Unit,
+    ): String
+
+    fun moveStagedFileToSnaps(
+        stagingDir: File,
+        stagedName: String,
+    ): String
+
+    fun deleteImportStagingDir(stagingDir: File)
+
+    fun purgeImportStaging(): Int
+
+    fun usableSpaceBytes(): Long
 }
 
 @Singleton
@@ -76,6 +94,9 @@ class DefaultSnapFileStore(
 
     private val sharedDir: File
         get() = File(cacheBaseDir, SHARED_DIR_NAME)
+
+    private val importStagingDir: File
+        get() = File(baseDir, IMPORT_STAGING_DIR_NAME)
 
     override fun newSnapFileName(): String = "${UUID.randomUUID()}.jpg"
 
@@ -170,6 +191,75 @@ class DefaultSnapFileStore(
         return deletedCount
     }
 
+    override fun createImportStagingDir(): File {
+        val dir = File(importStagingDir, UUID.randomUUID().toString())
+        if (!dir.exists() && !dir.mkdirs() && !dir.isDirectory) {
+            throw java.io.IOException("Unable to create import staging directory")
+        }
+        return dir
+    }
+
+    override fun writeStagedFile(
+        stagingDir: File,
+        writer: (OutputStream) -> Unit,
+    ): String {
+        val validatedDir = validateStagingDir(stagingDir)
+        val stagedName = "${UUID.randomUUID()}.jpg"
+        writeAtomic(validatedDir, stagedName, writer)
+        return stagedName
+    }
+
+    override fun moveStagedFileToSnaps(
+        stagingDir: File,
+        stagedName: String,
+    ): String {
+        val validatedDir = validateStagingDir(stagingDir)
+        val source = resolveValidatedFile(validatedDir, stagedName)
+        require(source.isFile) { "Staged file does not exist: $stagedName" }
+        val targetDir = snapsDir
+        if (!targetDir.exists() && !targetDir.mkdirs() && !targetDir.isDirectory) {
+            throw java.io.IOException("Unable to create snaps directory")
+        }
+        val newSnapName = newSnapFileName()
+        val target = resolveSnapFile(newSnapName)
+        moveAtomically(source, target)
+        return newSnapName
+    }
+
+    override fun deleteImportStagingDir(stagingDir: File) {
+        val validatedDir = validateStagingDir(stagingDir)
+        validatedDir.deleteRecursively()
+    }
+
+    override fun purgeImportStaging(): Int {
+        val root = importStagingDir
+        if (!root.isDirectory) return 0
+        var deletedCount = 0
+        root.listFiles()?.forEach { entry ->
+            if (entry.deleteRecursively()) {
+                deletedCount++
+            }
+        }
+        return deletedCount
+    }
+
+    override fun usableSpaceBytes(): Long {
+        if (!baseDir.exists()) {
+            baseDir.mkdirs()
+        }
+        return baseDir.usableSpace
+    }
+
+    private fun validateStagingDir(stagingDir: File): File {
+        val canonicalRoot = importStagingDir.canonicalFile
+        val canonicalCandidate = stagingDir.canonicalFile
+        require(canonicalCandidate.parentFile == canonicalRoot) {
+            "Staging directory must be a direct child of $IMPORT_STAGING_DIR_NAME: ${stagingDir.path}"
+        }
+        validateRelativeName(canonicalCandidate.name)
+        return stagingDir
+    }
+
     private fun listRegularFiles(dir: File): List<String> {
         if (!dir.isDirectory) return emptyList()
         return dir
@@ -261,6 +351,7 @@ class DefaultSnapFileStore(
         const val SNAPS_DIR_NAME = "snaps"
         const val DRAFTS_DIR_NAME = "drafts"
         const val SHARED_DIR_NAME = "shared"
+        const val IMPORT_STAGING_DIR_NAME = "import_staging"
         const val TEMP_PREFIX = ".tmp_"
     }
 }

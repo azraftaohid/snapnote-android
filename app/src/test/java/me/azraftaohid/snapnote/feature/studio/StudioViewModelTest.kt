@@ -702,6 +702,67 @@ class StudioViewModelTest {
             advanceUntilIdle()
             assertEquals("Freehand sketch (2 strokes)", snapRepository.snapsById[vm.uiState.value.savedSnapId!!]?.caption)
         }
+
+    @Test
+    fun missingSnapDuringAutosave_reportsDraftSaveFailed_keepsEdits_andAllowsRecreatingOnSave() =
+        runTest(testDispatcher) {
+            val existingSnapId = "snap-removed-by-restore"
+            val baseFile = fileStore.newSnapFileName()
+            fileStore.writeSnapFile(baseFile) { it.write(byteArrayOf(1, 2, 3)) }
+            val renderFile = fileStore.newSnapFileName()
+            fileStore.writeSnapFile(renderFile) { it.write(byteArrayOf(4, 5, 6)) }
+            snapRepository.snapsById[existingSnapId] =
+                Snap(
+                    id = existingSnapId,
+                    baseFile = baseFile,
+                    renderFile = renderFile,
+                    createdAtMillis = 1_700_000_000_000L,
+                    updatedAtMillis = 1_700_000_000_000L,
+                    galleryUri = null,
+                    width = 200,
+                    height = 250,
+                    caption = "Original",
+                    annotations = AnnotationDoc(),
+                )
+
+            val vm = createViewModel(StudioKey(draftId = "draft-missing-snap", snapId = existingSnapId))
+            advanceUntilIdle()
+
+            // Simulate Replace All removing the underlying snap while Studio stays on the back stack.
+            snapRepository.snapsById.remove(existingSnapId)
+
+            vm.onAddNewTextAt(0.5f, 0.5f)
+            vm.onUpdateActiveText("Important note")
+            vm.onFinishTextEditing()
+            advanceTimeBy(StudioViewModel.AUTOSAVE_DEBOUNCE_MS + 50L)
+            advanceUntilIdle()
+
+            assertEquals(StudioSnackbarEvent.DRAFT_SAVE_FAILED, vm.uiState.value.snackbarEvent)
+            assertEquals(1, vm.uiState.value.doc.textOverlays.size)
+            assertEquals(
+                "Important note",
+                vm.uiState.value.doc.textOverlays
+                    .single()
+                    .text,
+            )
+
+            // Saving in this state recreates the snap rather than silently dropping edits.
+            vm.onSnackbarHandled()
+            vm.onSaveSnap()
+            advanceUntilIdle()
+
+            assertEquals(null, vm.uiState.value.snackbarEvent)
+            assertEquals(true, vm.uiState.value.savedBannerVisible)
+            val recreated = snapRepository.snapsById[existingSnapId]
+            assertEquals(
+                "Important note",
+                recreated
+                    ?.annotations
+                    ?.textOverlays
+                    ?.singleOrNull()
+                    ?.text,
+            )
+        }
 }
 
 private class FakeStudioSettingsRepository : SettingsRepository {
@@ -922,6 +983,11 @@ private class FakeStudioBitmapDecoder : BoundedBitmapDecoder {
         jpegQuality: Int,
         persist: suspend (Int, Int, Long?, (OutputStream) -> Unit) -> AppResult<T>,
     ): AppResult<T> = persist(200, 250, null) {}
+
+    override suspend fun validateJpeg(
+        file: File,
+        maxDimensionPx: Int,
+    ): Boolean = true
 }
 
 private class FakeStudioMediaStoreClient : MediaStoreClient {

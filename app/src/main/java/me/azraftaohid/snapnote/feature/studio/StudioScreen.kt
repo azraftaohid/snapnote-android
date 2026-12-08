@@ -219,6 +219,7 @@ fun StudioScreen(
 
     val loadFailedMsg = stringResource(R.string.studio_load_failed_snackbar)
     val saveFailedMsg = stringResource(R.string.studio_save_failed_snackbar)
+    val draftSaveFailedMsg = stringResource(R.string.studio_draft_save_failed_snackbar)
     val shareFailedMsg = stringResource(R.string.studio_share_failed_snackbar)
 
     LaunchedEffect(uiState.snackbarEvent) {
@@ -227,6 +228,7 @@ fun StudioScreen(
             when (event) {
                 StudioSnackbarEvent.LOAD_FAILED -> loadFailedMsg
                 StudioSnackbarEvent.SAVE_FAILED -> saveFailedMsg
+                StudioSnackbarEvent.DRAFT_SAVE_FAILED -> draftSaveFailedMsg
                 StudioSnackbarEvent.SHARE_FAILED -> shareFailedMsg
             }
         snackbarHostState.currentSnackbarData?.dismiss()

@@ -2,7 +2,6 @@ package me.azraftaohid.snapnote.core.data
 
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.IoDispatcher
@@ -86,5 +85,5 @@ class DefaultSettingsRepository
         override suspend fun applyPatch(patch: SettingsPatch): AppResult<Unit> = write { dataSource.applyPatch(patch) }
 
         override suspend fun snapshotAsPatch(): AppResult<SettingsPatch> =
-            runAppCatching { withContext(ioDispatcher) { dataSource.settings.first().toPatch() } }
+            runAppCatching { withContext(ioDispatcher) { dataSource.readSnapshot().toPatch() } }
     }

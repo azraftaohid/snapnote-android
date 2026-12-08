@@ -3,8 +3,6 @@ package me.azraftaohid.snapnote.core.data
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.common.Clock
@@ -38,9 +36,8 @@ class DefaultSnapRepository
         private val fileStore: SnapFileStore,
         private val clock: Clock,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
+        private val storageLock: SnapStorageLock = SnapStorageLock(),
     ) : SnapRepository {
-        private val writeMutex = Mutex()
-
         override val snaps: Flow<List<Snap>> =
             snapDao.observeActiveSnaps().map { rows ->
                 rows.map { it.toDomain() }
@@ -67,7 +64,7 @@ class DefaultSnapRepository
         ): AppResult<Snap> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         val now = clock.nowMillis()
                         val existing = snapId?.let { snapDao.getSnapEntity(it) }
                         val resolvedId = existing?.id ?: snapId ?: UUID.randomUUID().toString()
@@ -181,7 +178,7 @@ class DefaultSnapRepository
         ): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         snapDao.updateGalleryUri(snapId = snapId, galleryUri = galleryUri)
                     }
                 }
@@ -190,7 +187,7 @@ class DefaultSnapRepository
         override suspend fun markPendingDelete(snapId: String): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         snapDao.markPendingDelete(snapId = snapId, deletedAtMillis = clock.nowMillis())
                     }
                 }
@@ -199,7 +196,7 @@ class DefaultSnapRepository
         override suspend fun undoPendingDelete(snapId: String): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         snapDao.clearPendingDelete(snapId = snapId)
                     }
                 }
@@ -208,7 +205,7 @@ class DefaultSnapRepository
         override suspend fun finalizePendingDelete(snapId: String): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         val entity = snapDao.getSnapEntity(snapId) ?: return@withLock
                         if (entity.pendingDeleteAtMillis == null) return@withLock
                         snapDao.deleteSnapById(snapId)
@@ -221,7 +218,7 @@ class DefaultSnapRepository
         override suspend fun deleteSnapImmediately(snapId: String): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         val entity = snapDao.getSnapEntity(snapId) ?: return@withLock
                         snapDao.deleteSnapById(snapId)
                         fileStore.deleteSnapFile(entity.renderFile)
@@ -233,7 +230,7 @@ class DefaultSnapRepository
         override suspend fun clearAllSnaps(): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         snapDao.deleteAllSnaps()
                         fileStore.listSnapFiles().forEach { fileName ->
                             fileStore.deleteSnapFile(fileName)
@@ -245,7 +242,7 @@ class DefaultSnapRepository
         override suspend fun runStartupMaintenance(): AppResult<Unit> =
             withContext(ioDispatcher) {
                 runAppCatching {
-                    writeMutex.withLock {
+                    storageLock.withLock {
                         val pendingDeletes = snapDao.getPendingDeleteSnaps()
                         for (entity in pendingDeletes) {
                             snapDao.deleteSnapById(entity.id)
@@ -276,6 +273,8 @@ class DefaultSnapRepository
             baseFileWriter: ((OutputStream) -> Unit)?,
             onNewBaseFileWritten: (String) -> Unit,
         ): String {
+            // If a backup restored a snap with the same UUID, reusing existing.baseFile is
+            // intentional: matching UUIDs identify the same original snap and base images are immutable.
             if (existing != null && fileStore.resolveSnapFile(existing.baseFile).isFile) {
                 return existing.baseFile
             }
@@ -292,7 +291,7 @@ class DefaultSnapRepository
         }
     }
 
-private fun SnapWithAnnotations.toDomain(): Snap =
+internal fun SnapWithAnnotations.toDomain(): Snap =
     Snap(
         id = snap.id,
         baseFile = snap.baseFile,

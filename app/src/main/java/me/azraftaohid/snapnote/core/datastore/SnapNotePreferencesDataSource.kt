@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
@@ -53,47 +54,50 @@ class SnapNotePreferencesDataSource
                     } else {
                         throw exception
                     }
-                }.map { prefs ->
-                    SnapNoteSettings(
-                        postCaptureBehavior =
-                            prefs[Keys.POST_CAPTURE_BEHAVIOR]?.let {
-                                runCatching { PostCaptureBehavior.valueOf(it) }.getOrNull()
-                            } ?: PostCaptureBehavior.INSTANT_TEXT,
-                        autoShowKeyboardInTextMode = prefs[Keys.AUTO_SHOW_KEYBOARD] ?: true,
-                        defaultTextBgStyle =
-                            prefs[Keys.DEFAULT_TEXT_BG]?.let {
-                                runCatching { TextBgStyle.valueOf(it) }.getOrNull()
-                            } ?: TextBgStyle.TRANSLUCENT_PILL,
-                        defaultTextFont =
-                            prefs[Keys.DEFAULT_TEXT_FONT]?.let {
-                                runCatching { TextFontOption.valueOf(it) }.getOrNull()
-                            } ?: TextFontOption.DISPLAY_GROTESK,
-                        defaultTextSizeSp =
-                            (prefs[Keys.DEFAULT_TEXT_SIZE] ?: 24f).coerceIn(
-                                SnapNoteSettings.MIN_TEXT_SIZE_SP,
-                                SnapNoteSettings.MAX_TEXT_SIZE_SP,
-                            ),
-                        defaultTextColorArgb = prefs[Keys.DEFAULT_TEXT_COLOR] ?: 0xFFFFFFFF.toInt(),
-                        defaultBrushType =
-                            prefs[Keys.DEFAULT_BRUSH_TYPE]?.let {
-                                runCatching { BrushType.valueOf(it) }.getOrNull()
-                            } ?: BrushType.INK_PEN,
-                        defaultBrushColorArgb = prefs[Keys.DEFAULT_BRUSH_COLOR] ?: 0xFFFF8A2B.toInt(),
-                        defaultBrushWidthDp =
-                            (prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f).coerceIn(
-                                SnapNoteSettings.MIN_BRUSH_WIDTH_DP,
-                                SnapNoteSettings.MAX_BRUSH_WIDTH_DP,
-                            ),
-                        cameraAspectRatio =
-                            prefs[Keys.CAMERA_ASPECT_RATIO]?.let {
-                                runCatching { CameraAspectRatio.valueOf(it) }.getOrNull()
-                            } ?: CameraAspectRatio.RATIO_4_3,
-                        autoStampTimestamp = prefs[Keys.AUTO_STAMP_TIMESTAMP] ?: true,
-                        showCompositionGrid = prefs[Keys.SHOW_COMPOSITION_GRID] ?: true,
-                        hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
-                        showWorkflowHints = prefs[Keys.SHOW_WORKFLOW_HINTS] ?: false,
-                    )
-                }
+                }.map(::mapPreferences)
+
+        suspend fun readSnapshot(): SnapNoteSettings = mapPreferences(dataStore.data.first())
+
+        private fun mapPreferences(prefs: Preferences): SnapNoteSettings =
+            SnapNoteSettings(
+                postCaptureBehavior =
+                    prefs[Keys.POST_CAPTURE_BEHAVIOR]?.let {
+                        runCatching { PostCaptureBehavior.valueOf(it) }.getOrNull()
+                    } ?: PostCaptureBehavior.INSTANT_TEXT,
+                autoShowKeyboardInTextMode = prefs[Keys.AUTO_SHOW_KEYBOARD] ?: true,
+                defaultTextBgStyle =
+                    prefs[Keys.DEFAULT_TEXT_BG]?.let {
+                        runCatching { TextBgStyle.valueOf(it) }.getOrNull()
+                    } ?: TextBgStyle.TRANSLUCENT_PILL,
+                defaultTextFont =
+                    prefs[Keys.DEFAULT_TEXT_FONT]?.let {
+                        runCatching { TextFontOption.valueOf(it) }.getOrNull()
+                    } ?: TextFontOption.DISPLAY_GROTESK,
+                defaultTextSizeSp =
+                    (prefs[Keys.DEFAULT_TEXT_SIZE] ?: 24f).coerceIn(
+                        SnapNoteSettings.MIN_TEXT_SIZE_SP,
+                        SnapNoteSettings.MAX_TEXT_SIZE_SP,
+                    ),
+                defaultTextColorArgb = prefs[Keys.DEFAULT_TEXT_COLOR] ?: 0xFFFFFFFF.toInt(),
+                defaultBrushType =
+                    prefs[Keys.DEFAULT_BRUSH_TYPE]?.let {
+                        runCatching { BrushType.valueOf(it) }.getOrNull()
+                    } ?: BrushType.INK_PEN,
+                defaultBrushColorArgb = prefs[Keys.DEFAULT_BRUSH_COLOR] ?: 0xFFFF8A2B.toInt(),
+                defaultBrushWidthDp =
+                    (prefs[Keys.DEFAULT_BRUSH_WIDTH] ?: 6f).coerceIn(
+                        SnapNoteSettings.MIN_BRUSH_WIDTH_DP,
+                        SnapNoteSettings.MAX_BRUSH_WIDTH_DP,
+                    ),
+                cameraAspectRatio =
+                    prefs[Keys.CAMERA_ASPECT_RATIO]?.let {
+                        runCatching { CameraAspectRatio.valueOf(it) }.getOrNull()
+                    } ?: CameraAspectRatio.RATIO_4_3,
+                autoStampTimestamp = prefs[Keys.AUTO_STAMP_TIMESTAMP] ?: true,
+                showCompositionGrid = prefs[Keys.SHOW_COMPOSITION_GRID] ?: true,
+                hapticFeedback = prefs[Keys.HAPTIC_FEEDBACK] ?: true,
+                showWorkflowHints = prefs[Keys.SHOW_WORKFLOW_HINTS] ?: false,
+            )
 
         suspend fun updatePostCaptureBehavior(behavior: PostCaptureBehavior) {
             dataStore.edit { it[Keys.POST_CAPTURE_BEHAVIOR] = behavior.name }

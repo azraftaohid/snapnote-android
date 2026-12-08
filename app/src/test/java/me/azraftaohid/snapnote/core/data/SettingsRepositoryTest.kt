@@ -144,6 +144,21 @@ class SettingsRepositoryTest {
         }
 
     @Test
+    fun snapshotAsPatch_ioExceptionOnRead_returnsAppResultErrorInsteadOfDefaults() =
+        runTest {
+            val failingStore =
+                object : DataStore<Preferences> {
+                    override val data: Flow<Preferences> = flow { throw IOException("simulated read failure") }
+
+                    override suspend fun updateData(transform: suspend (t: Preferences) -> Preferences): Preferences = emptyPreferences()
+                }
+            val repo = DefaultSettingsRepository(SnapNotePreferencesDataSource(failingStore), StandardTestDispatcher(testScheduler))
+            val result = repo.snapshotAsPatch()
+            assertTrue(result is AppResult.Error)
+            assertTrue((result as AppResult.Error).cause is IOException)
+        }
+
+    @Test
     fun ioExceptionOnWrite_returnsAppResultError() =
         runTest {
             val failingStore =

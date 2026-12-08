@@ -208,15 +208,49 @@ class BackupArchiveCodecTest {
     }
 
     @Test
-    fun reject_fullScopeAsUnsupportedForPhaseOne() {
-        val bytes =
-            zipBytes(
-                "manifest.json" to validManifestJson(scope = "FULL", snapCount = 3),
-                "settings.json" to "{}",
-            )
+    fun reject_manifestOnlyArchiveWithoutSettings() {
+        val bytes = zipBytes("manifest.json" to validManifestJson())
 
         val error = assertBackupError { reader.read(ByteArrayInputStream(bytes)) }
-        assertEquals(BackupError.UnsupportedScope, error)
+        assertTrue("Expected InvalidData for missing settings.json, got $error", error is BackupError.InvalidData)
+    }
+
+    @Test
+    fun reject_illegalArgumentExceptionFromStreamAsNotABackup() {
+        val throwingStream =
+            object : java.io.InputStream() {
+                override fun read(): Int = throw IllegalArgumentException("Malformed ZIP entry name")
+
+                override fun read(
+                    b: ByteArray,
+                    off: Int,
+                    len: Int,
+                ): Int = throw IllegalArgumentException("Malformed ZIP entry name")
+            }
+
+        val error = assertBackupError { reader.read(throwingStream) }
+        assertEquals(BackupError.NotABackup, error)
+    }
+
+    @Test
+    fun fullScope_requiresSnapsJsonAndMatchesManifestSnapCount() {
+        val missingSnapsBytes =
+            zipBytes(
+                "manifest.json" to validManifestJson(scope = "FULL", snapCount = 0),
+                "settings.json" to "{}",
+            )
+        val missingError = assertBackupError { reader.read(ByteArrayInputStream(missingSnapsBytes)) }
+        assertTrue("Expected InvalidData for missing snaps.json, got $missingError", missingError is BackupError.InvalidData)
+
+        val validEmptyFullBytes =
+            zipBytes(
+                "manifest.json" to validManifestJson(scope = "FULL", snapCount = 0),
+                "settings.json" to "{}",
+                "snaps.json" to "[]",
+            )
+        val parsed = reader.read(ByteArrayInputStream(validEmptyFullBytes))
+        assertEquals(BackupScope.FULL, parsed.manifest.scope)
+        assertEquals(0, parsed.snaps.size)
     }
 
     @Test

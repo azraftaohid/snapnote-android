@@ -33,6 +33,11 @@ sealed interface ImportResult {
         val skippedSnaps: Int,
         val settingsRestored: Boolean,
     ) : ImportResult
+
+    data class PartialSettingsFailed(
+        val importedSnaps: Int,
+        val skippedSnaps: Int,
+    ) : ImportResult
 }
 
 sealed interface BackupOperation {

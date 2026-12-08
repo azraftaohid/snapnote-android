@@ -12,6 +12,7 @@ import me.azraftaohid.snapnote.core.data.DraftRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import me.azraftaohid.snapnote.core.rendering.FontProvider
+import me.azraftaohid.snapnote.core.storage.SnapFileStore
 import javax.inject.Inject
 
 @HiltAndroidApp
@@ -24,6 +25,9 @@ class SnapNoteApp : Application() {
 
     @Inject
     lateinit var shareIntentFactory: ShareIntentFactory
+
+    @Inject
+    lateinit var snapFileStore: SnapFileStore
 
     @Inject
     lateinit var fontProvider: FontProvider
@@ -62,6 +66,7 @@ class SnapNoteApp : Application() {
             snapRepository.runStartupMaintenance()
             draftRepository.sweepAbandonedDrafts()
             shareIntentFactory.purgeExpiredSharedFiles()
+            snapFileStore.purgeImportStaging()
         }
     }
 }

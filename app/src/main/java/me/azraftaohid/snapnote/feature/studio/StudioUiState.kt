@@ -21,6 +21,7 @@ enum class StudioNavigationEvent {
 enum class StudioSnackbarEvent {
     LOAD_FAILED,
     SAVE_FAILED,
+    DRAFT_SAVE_FAILED,
     SHARE_FAILED,
 }
 

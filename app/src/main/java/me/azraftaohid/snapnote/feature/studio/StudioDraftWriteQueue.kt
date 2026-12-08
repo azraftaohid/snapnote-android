@@ -4,6 +4,9 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import me.azraftaohid.snapnote.core.common.AppResult
 import me.azraftaohid.snapnote.core.data.DraftRepository
@@ -31,6 +34,8 @@ internal class StudioDraftWriteQueue(
     private val appScope: CoroutineScope,
 ) {
     private val channel = Channel<DraftWriteOp>(Channel.UNLIMITED)
+    private val _persistFailures = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
+    val persistFailures: SharedFlow<Unit> = _persistFailures.asSharedFlow()
 
     fun start() {
         appScope.launch(ioDispatcher) {
@@ -73,22 +78,32 @@ internal class StudioDraftWriteQueue(
     private suspend fun processOp(op: DraftWriteOp) {
         when (op) {
             is DraftWriteOp.Persist -> {
-                if (op.createFromSnapIfMissing && op.savedSnapId != null) {
-                    val existing = (draftRepository.getDraft(op.draftId) as? AppResult.Success)?.value
-                    if (existing == null) {
-                        val snap = (snapRepository.getSnap(op.savedSnapId) as? AppResult.Success)?.value
-                        if (snap != null) {
-                            draftRepository.createDraftFromSnap(
-                                snap = snap,
-                                draftId = op.draftId,
-                                initialAnnotations = op.doc,
-                            )
+                val succeeded =
+                    if (op.createFromSnapIfMissing && op.savedSnapId != null) {
+                        when (val existingResult = draftRepository.getDraft(op.draftId)) {
+                            is AppResult.Error -> false
+                            is AppResult.Success -> {
+                                if (existingResult.value == null) {
+                                    val snap = (snapRepository.getSnap(op.savedSnapId) as? AppResult.Success)?.value
+                                    if (snap != null) {
+                                        draftRepository.createDraftFromSnap(
+                                            snap = snap,
+                                            draftId = op.draftId,
+                                            initialAnnotations = op.doc,
+                                        ) is AppResult.Success
+                                    } else {
+                                        false
+                                    }
+                                } else {
+                                    autosaveSucceeded(op.draftId, op.doc)
+                                }
+                            }
                         }
                     } else {
-                        draftRepository.autosaveAnnotations(op.draftId, op.doc)
+                        autosaveSucceeded(op.draftId, op.doc)
                     }
-                } else {
-                    draftRepository.autosaveAnnotations(op.draftId, op.doc)
+                if (!succeeded) {
+                    _persistFailures.tryEmit(Unit)
                 }
             }
 
@@ -101,4 +116,9 @@ internal class StudioDraftWriteQueue(
             }
         }
     }
+
+    private suspend fun autosaveSucceeded(
+        draftId: String,
+        doc: AnnotationDoc,
+    ): Boolean = draftRepository.autosaveAnnotations(draftId, doc) is AppResult.Success
 }

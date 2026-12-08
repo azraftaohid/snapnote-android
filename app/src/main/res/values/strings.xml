@@ -143,6 +143,7 @@
     <string name="studio_saved_to_gallery_confirmation">Saved to gallery</string>
     <string name="studio_saved_in_app_only_confirmation">Saved in app • Gallery export failed</string>
     <string name="studio_save_failed_snackbar">Couldn\'t save photo. Please try again.</string>
+    <string name="studio_draft_save_failed_snackbar">Couldn\'t autosave edits. Tap Save to keep your changes.</string>
     <string name="studio_load_failed_snackbar">Couldn\'t open photo draft.</string>
     <string name="studio_share_failed_snackbar">Couldn\'t share photo. No compatible app found.</string>
     <string name="share_chooser_title">Share Annotated Photo</string>

@@ -42,6 +42,13 @@ internal class StudioPersistenceController(
 
     fun start() {
         draftWriteQueue.start()
+        viewModelScope.launch {
+            draftWriteQueue.persistFailures.collect {
+                if (isSessionActive) {
+                    uiState.update { it.copy(snackbarEvent = StudioSnackbarEvent.DRAFT_SAVE_FAILED) }
+                }
+            }
+        }
     }
 
     suspend fun loadInitialSession(onSessionApplied: (InitializedSessionState) -> Unit) {

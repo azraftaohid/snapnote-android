@@ -233,6 +233,35 @@ class BoundedBitmapDecoderTest {
     }
 
     @Test
+    fun validateJpeg_acceptsValid_andRejectsTruncatedPngAndOversized() =
+        runBlocking {
+            val valid = createSolidJpeg(width = 320, height = 240, name = "valid.jpg")
+            assertTrue(decoder.validateJpeg(valid))
+
+            // Truncated JPEG (cut off EOI FF D9)
+            val truncated = tempFolder.newFile("truncated.jpg")
+            val validBytes = valid.readBytes()
+            truncated.writeBytes(validBytes.copyOf(validBytes.size - 2))
+            assertTrue(!decoder.validateJpeg(truncated))
+
+            // PNG renamed to .jpg
+            val pngAsJpg = tempFolder.newFile("fake_png.jpg")
+            val pngBitmap = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            try {
+                pngAsJpg.outputStream().use { out ->
+                    assertTrue(pngBitmap.compress(Bitmap.CompressFormat.PNG, 100, out))
+                }
+            } finally {
+                pngBitmap.recycle()
+            }
+            assertTrue(!decoder.validateJpeg(pngAsJpg))
+
+            // Oversized JPEG (> 2048 px)
+            val oversized = createSolidJpeg(width = 2049, height = 64, name = "oversized.jpg")
+            assertTrue(!decoder.validateJpeg(oversized))
+        }
+
+    @Test
     fun decodeUri_opensContentUriOnlyOnce_appliesExifAndCleansTempFile() =
         runBlocking {
             val sourceJpeg = createSolidJpeg(width = 320, height = 200, name = "single_open_source.jpg")

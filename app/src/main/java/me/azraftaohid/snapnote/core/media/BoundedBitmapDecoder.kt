@@ -7,6 +7,7 @@ import android.graphics.Matrix
 import android.net.Uri
 import androidx.exifinterface.media.ExifInterface
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.withContext
 import me.azraftaohid.snapnote.core.common.AppResult
@@ -16,6 +17,7 @@ import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import java.io.File
 import java.io.IOException
 import java.io.OutputStream
+import java.io.RandomAccessFile
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.time.ZoneOffset
@@ -75,6 +77,11 @@ interface BoundedBitmapDecoder {
             writer: (OutputStream) -> Unit,
         ) -> AppResult<T>,
     ): AppResult<T>
+
+    suspend fun validateJpeg(
+        file: File,
+        maxDimensionPx: Int = MAX_EDIT_DIMENSION_PX,
+    ): Boolean
 
     companion object {
         const val MAX_EDIT_DIMENSION_PX: Int = 2048
@@ -276,6 +283,66 @@ class DefaultBoundedBitmapDecoder
                 }
             }
 
+        /**
+         * Validates that [file] is a complete JPEG within [maxDimensionPx]:
+         * 1. Starts with SOI (`FF D8`) and ends strictly with EOI (`FF D9`, no trailing zero padding).
+         * 2. Bounds decode reports `image/jpeg` with width and height in `1..maxDimensionPx`.
+         * 3. Downsampled decode (`inSampleSize >= 8`) succeeds and recycles the bitmap immediately.
+         */
+        override suspend fun validateJpeg(
+            file: File,
+            maxDimensionPx: Int,
+        ): Boolean =
+            withContext(ioDispatcher) {
+                try {
+                    if (maxDimensionPx <= 0 || !file.isFile) return@withContext false
+                    val length = file.length()
+                    if (length < 4L) return@withContext false
+
+                    val hasValidMarkers =
+                        RandomAccessFile(file, "r").use { raf ->
+                            val soi0 = raf.read()
+                            val soi1 = raf.read()
+                            if (soi0 != 0xFF || soi1 != 0xD8) return@use false
+                            raf.seek(length - 2L)
+                            val eoi0 = raf.read()
+                            val eoi1 = raf.read()
+                            eoi0 == 0xFF && eoi1 == 0xD9
+                        }
+                    if (!hasValidMarkers) return@withContext false
+
+                    val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    file.inputStream().use { stream ->
+                        BitmapFactory.decodeStream(stream, null, boundsOpts)
+                    }
+                    if (boundsOpts.outMimeType != JPEG_MIME_TYPE) return@withContext false
+                    if (boundsOpts.outWidth !in 1..maxDimensionPx || boundsOpts.outHeight !in 1..maxDimensionPx) {
+                        return@withContext false
+                    }
+
+                    val decodeOpts =
+                        BitmapFactory.Options().apply {
+                            inSampleSize = VALIDATION_SAMPLE_SIZE
+                            inPreferredConfig = Bitmap.Config.RGB_565
+                        }
+                    val decoded =
+                        file.inputStream().use { stream ->
+                            BitmapFactory.decodeStream(stream, null, decodeOpts)
+                        } ?: return@withContext false
+                    try {
+                        true
+                    } finally {
+                        if (!decoded.isRecycled) {
+                            decoded.recycle()
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    false
+                }
+            }
+
         private fun finalizeDecodedBitmap(
             sampled: Bitmap,
             orientation: Int,
@@ -306,6 +373,8 @@ class DefaultBoundedBitmapDecoder
         internal companion object {
             private const val SHARED_TEMP_DIR_NAME = "shared"
             private const val IMPORT_TEMP_PREFIX = ".tmp_import_"
+            private const val JPEG_MIME_TYPE = "image/jpeg"
+            private const val VALIDATION_SAMPLE_SIZE = 8
             private val EXIF_DATE_FORMATTER: DateTimeFormatter =
                 DateTimeFormatter.ofPattern("yyyy:MM:dd HH:mm:ss")
 

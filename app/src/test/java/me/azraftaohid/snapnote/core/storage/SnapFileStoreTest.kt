@@ -152,4 +152,56 @@ class SnapFileStoreTest {
         assertTrue(agedRegularSnap.exists())
         assertTrue(draftsDir.isDirectory)
     }
+
+    @Test
+    fun importStaging_rejectsTraversalAndOutsideDirectories_andPurgeDeletesAll() {
+        val store = DefaultSnapFileStore(tempFolder.root)
+        val stagingDir = store.createImportStagingDir()
+        assertTrue(stagingDir.isDirectory)
+
+        val stagedName = store.writeStagedFile(stagingDir) { it.write(byteArrayOf(10, 20, 30)) }
+        val movedSnapName = store.moveStagedFileToSnaps(stagingDir, stagedName)
+        assertArrayEquals(byteArrayOf(10, 20, 30), store.resolveSnapFile(movedSnapName).readBytes())
+
+        // Reject traversal & absolute names on moveStagedFileToSnaps
+        val badNames = listOf("../escape.jpg", "/etc/passwd", "sub/file.jpg", ".hidden.jpg", "")
+        for (bad in badNames) {
+            try {
+                store.moveStagedFileToSnaps(stagingDir, bad)
+                fail("Expected IllegalArgumentException for stagedName '$bad'")
+            } catch (_: IllegalArgumentException) {
+                // Expected
+            }
+        }
+
+        // Reject directories outside import_staging/
+        val outsideDirs =
+            listOf(
+                tempFolder.root,
+                File(tempFolder.root, "snaps"),
+                File(tempFolder.root, "import_staging"),
+                File(tempFolder.root, "import_staging/../snaps"),
+            )
+        for (outside in outsideDirs) {
+            try {
+                store.writeStagedFile(outside) { it.write(1) }
+                fail("Expected IllegalArgumentException for outside dir '${outside.path}'")
+            } catch (_: IllegalArgumentException) {
+                // Expected
+            }
+            try {
+                store.deleteImportStagingDir(outside)
+                fail("Expected IllegalArgumentException for delete outside dir '${outside.path}'")
+            } catch (_: IllegalArgumentException) {
+                // Expected
+            }
+        }
+
+        val secondStagingDir = store.createImportStagingDir()
+        store.writeStagedFile(secondStagingDir) { it.write(byteArrayOf(1, 2)) }
+        val purged = store.purgeImportStaging()
+        assertEquals(2, purged)
+        assertFalse(stagingDir.exists())
+        assertFalse(secondStagingDir.exists())
+    }
 }

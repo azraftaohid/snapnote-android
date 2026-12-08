@@ -1,6 +1,7 @@
 package me.azraftaohid.snapnote.core.data.backup
 
 import kotlinx.serialization.SerializationException
+import kotlinx.serialization.builtins.ListSerializer
 import me.azraftaohid.snapnote.core.model.SettingsPatch
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -12,7 +13,8 @@ import javax.inject.Singleton
 
 data class ParsedBackupArchive(
     val manifest: BackupManifestDto,
-    val settingsPatch: SettingsPatch?,
+    val settingsPatch: SettingsPatch,
+    val snaps: List<BackupSnapDto> = emptyList(),
 )
 
 @Singleton
@@ -47,6 +49,10 @@ class BackupArchiveReader internal constructor(
                 BackupError.InvalidData(e.message ?: "Malformed JSON"),
                 cause = e,
             )
+        } catch (e: IllegalArgumentException) {
+            // Android's ZipInputStream throws IllegalArgumentException for malformed entry names.
+            // Caught after SerializationException (a subclass) so JSON errors stay InvalidData.
+            throw BackupException(BackupError.NotABackup, cause = e)
         } catch (e: IOException) {
             throw BackupException(BackupError.Io(e), cause = e)
         }
@@ -61,6 +67,7 @@ class BackupArchiveReader internal constructor(
         var entryCount = 0
         var manifest: BackupManifestDto? = null
         var settingsPatch: SettingsPatch? = null
+        var snaps: List<BackupSnapDto>? = null
 
         ZipInputStream(inputStream).use { zis ->
             while (true) {
@@ -106,7 +113,8 @@ class BackupArchiveReader internal constructor(
                         if (currentManifest.scope == BackupScope.CONFIG) {
                             throw BackupException(BackupError.InvalidData("CONFIG backup must not contain $SNAPS_ENTRY"))
                         }
-                        throw BackupException(BackupError.UnsupportedScope)
+                        val json = readUtf8WithLimit(zis, name, maxJsonBytes, totalCounter)
+                        snaps = BackupJson.decodeFromString(ListSerializer(BackupSnapDto.serializer()), json)
                     }
 
                     name.startsWith(IMAGES_DIR_PREFIX) -> {
@@ -120,8 +128,11 @@ class BackupArchiveReader internal constructor(
                                 entryCounter = ByteCounter(maxImageBytes, name),
                                 totalCounter = totalCounter,
                             )
-                        onImageEntry?.invoke(name, limitedStream)
-                            ?: throw BackupException(BackupError.UnsupportedScope)
+                        if (onImageEntry != null) {
+                            onImageEntry(name, limitedStream)
+                        } else {
+                            drainStream(limitedStream)
+                        }
                     }
                 }
                 zis.closeEntry()
@@ -129,9 +140,30 @@ class BackupArchiveReader internal constructor(
         }
 
         val finalManifest = manifest ?: throw BackupException(BackupError.NotABackup)
+        val finalSettings =
+            settingsPatch ?: throw BackupException(BackupError.InvalidData("Missing required $SETTINGS_ENTRY"))
+
+        val finalSnaps =
+            when (finalManifest.scope) {
+                BackupScope.CONFIG -> emptyList()
+                BackupScope.FULL -> {
+                    val parsedSnaps =
+                        snaps ?: throw BackupException(BackupError.InvalidData("Missing required $SNAPS_ENTRY"))
+                    if (parsedSnaps.size != finalManifest.snapCount) {
+                        throw BackupException(
+                            BackupError.InvalidData(
+                                "Manifest snapCount (${finalManifest.snapCount}) does not match snaps.json (${parsedSnaps.size})",
+                            ),
+                        )
+                    }
+                    parsedSnaps
+                }
+            }
+
         return ParsedBackupArchive(
             manifest = finalManifest,
-            settingsPatch = settingsPatch,
+            settingsPatch = finalSettings,
+            snaps = finalSnaps,
         )
     }
 
@@ -148,16 +180,8 @@ class BackupArchiveReader internal constructor(
         if (manifest.snapCount > maxSnaps) {
             throw BackupException(BackupError.LimitExceeded("snapCount ${manifest.snapCount} exceeds max $maxSnaps"))
         }
-        when (manifest.scope) {
-            BackupScope.CONFIG -> {
-                if (manifest.snapCount != 0) {
-                    throw BackupException(BackupError.InvalidData("CONFIG backup must have snapCount == 0"))
-                }
-            }
-
-            BackupScope.FULL -> {
-                throw BackupException(BackupError.UnsupportedScope)
-            }
+        if (manifest.scope == BackupScope.CONFIG && manifest.snapCount != 0) {
+            throw BackupException(BackupError.InvalidData("CONFIG backup must have snapCount == 0"))
         }
     }
 
@@ -196,6 +220,13 @@ class BackupArchiveReader internal constructor(
             out.write(buffer, 0, read)
         }
         return out.toString(Charsets.UTF_8.name())
+    }
+
+    private fun drainStream(stream: InputStream) {
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        while (stream.read(buffer) != -1) {
+            // Drain to enforce byte limits when caller doesn't consume image entries.
+        }
     }
 
     private class ByteCounter(
