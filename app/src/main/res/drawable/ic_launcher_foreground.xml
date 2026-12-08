@@ -5,61 +5,37 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Subtle obsidian lens fill inside the outer shutter ring -->
-    <path
-        android:fillColor="#FF161922"
-        android:pathData="M54,39 A15,15 0 1,0 54,69 A15,15 0 1,0 54,39 Z" />
-
-    <!-- Top-left viewfinder bracket -->
+    <!-- Outer rounded photo frame with open bottom-right corner (TextPrimaryDark) -->
     <path
         android:fillColor="@android:color/transparent"
-        android:pathData="M27,41 L27,30 Q27,27 30,27 L41,27"
+        android:pathData="M63.2,76.8 L36.8,76.8 A5.6,5.6 0 0,1 31.2,71.2 L31.2,36.8 A5.6,5.6 0 0,1 36.8,31.2 L71.2,31.2 A5.6,5.6 0 0,1 76.8,36.8 L76.8,63.2"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeLineCap="butt"
+        android:strokeLineJoin="round"
+        android:strokeWidth="4.4" />
+
+    <!-- Folded sticky-note corner (ShutterAmber) -->
+    <path
+        android:fillColor="#FFFF8A2B"
+        android:pathData="M65.6,79 L65.6,69.4 A3.8,3.8 0 0,1 69.4,65.6 L79,65.6 Z" />
+
+    <!-- Centered camera lens ring (TextPrimaryDark) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M54,41.8 A9.4,9.4 0 1,0 54,60.6 A9.4,9.4 0 1,0 54,41.8 Z"
+        android:strokeColor="#FFF5F7FA"
+        android:strokeWidth="4.4" />
+
+    <!-- Inner lens accent dot (ShutterAmber) -->
+    <path
+        android:fillColor="#FFFF8A2B"
+        android:pathData="M54,48.3 A2.9,2.9 0 1,0 54,54.1 A2.9,2.9 0 1,0 54,48.3 Z" />
+
+    <!-- Hand-drawn marker underline (TextPrimaryDark) -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M42.8,68.3 L61.6,66.1"
         android:strokeColor="#FFF5F7FA"
         android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.8" />
-
-    <!-- Top-right viewfinder bracket -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M67,27 L78,27 Q81,27 81,30 L81,41"
-        android:strokeColor="#FFF5F7FA"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.8" />
-
-    <!-- Bottom-left viewfinder bracket -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M27,67 L27,78 Q27,81 30,81 L41,81"
-        android:strokeColor="#FFF5F7FA"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.8" />
-
-    <!-- Bottom-right viewfinder bracket -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M67,81 L78,81 Q81,81 81,78 L81,67"
-        android:strokeColor="#FFF5F7FA"
-        android:strokeLineCap="round"
-        android:strokeLineJoin="round"
-        android:strokeWidth="4.8" />
-
-    <!-- Outer shutter ring (ShutterAmber) -->
-    <path
-        android:fillColor="@android:color/transparent"
-        android:pathData="M54,39 A15,15 0 1,0 54,69 A15,15 0 1,0 54,39 Z"
-        android:strokeColor="#FFFF8A2B"
-        android:strokeWidth="4.8" />
-
-    <!-- Inner shutter core dot (ShutterAmberBright) -->
-    <path
-        android:fillColor="#FFFFA959"
-        android:pathData="M54,48 A6,6 0 1,0 54,60 A6,6 0 1,0 54,48 Z" />
-
-    <!-- Diagonal annotation brush stroke (StudioCyan) -->
-    <path
-        android:fillColor="#FF38BDF8"
-        android:pathData="M45,88 C55,75 68,60 85,43 C86,42 87,43 85.5,45 C72,62 60,77 50,89 C47,91 44,90 45,88 Z" />
+        android:strokeWidth="3.6" />
 </vector>
