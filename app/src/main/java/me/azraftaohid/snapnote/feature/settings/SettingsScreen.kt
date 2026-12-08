@@ -414,6 +414,7 @@ fun SettingsScreen(
         importMode = uiState.importMode,
         restoreSettings = uiState.restoreSettings,
         showReplaceAllConfirm = uiState.showReplaceAllConfirm,
+        isSubmittingImport = uiState.isSubmittingImport,
         onImportModeSelected = onImportModeSelected,
         onRestoreSettingsToggled = onRestoreSettingsToggled,
         onImportConfirmed = onImportConfirmed,

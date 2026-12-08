@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
@@ -372,6 +373,113 @@ class SettingsViewModelTest {
             assertEquals(BackupOperation.Idle, viewModel.uiState.value.backupOperation)
 
             collectJob.cancel()
+        }
+
+    @Test
+    fun doubleImportConfirm_onlySubmitsOnce_andHidesDialogUntilOperationLeavesAwaitingConfirm() =
+        runTest(testDispatcher) {
+            val ioDispatcher = StandardTestDispatcher(TestCoroutineScheduler())
+            val isolatedAppScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+            val vm =
+                SettingsViewModel(
+                    settingsRepository = fakeSettingsRepo,
+                    snapRepository = fakeSnapRepo,
+                    backupRepository = fakeBackupRepo,
+                    appScope = isolatedAppScope,
+                    ioDispatcher = ioDispatcher,
+                )
+            val collectJob = launch { vm.uiState.collect() }
+
+            try {
+                val configPreview =
+                    ImportPreview(
+                        scope = BackupScope.CONFIG,
+                        snapCount = 0,
+                        duplicateCount = 0,
+                        existingSnapCount = 0,
+                        hasSettings = true,
+                    )
+                fakeBackupRepo.setOperation(BackupOperation.AwaitingConfirm(configPreview))
+                advanceUntilIdle()
+
+                // Two rapid confirms before the appScope/ioDispatcher coroutine runs
+                vm.onImportConfirmed()
+                vm.onImportConfirmed()
+                advanceUntilIdle()
+                assertEquals(true, vm.uiState.value.isSubmittingImport)
+                assertEquals(0, fakeBackupRepo.confirmImportCalls.size)
+
+                // Now run the queued IO coroutine
+                ioDispatcher.scheduler.advanceUntilIdle()
+                advanceUntilIdle()
+                assertEquals(1, fakeBackupRepo.confirmImportCalls.size)
+                assertEquals(false, vm.uiState.value.isSubmittingImport)
+            } finally {
+                collectJob.cancel()
+                isolatedAppScope.cancel()
+            }
+        }
+
+    @Test
+    fun replaceAllConfirmed_hidesDialogsAndIgnoresEditsUntilOperationChanges() =
+        runTest(testDispatcher) {
+            val ioDispatcher = StandardTestDispatcher(TestCoroutineScheduler())
+            val isolatedAppScope = CoroutineScope(SupervisorJob() + ioDispatcher)
+            val vm =
+                SettingsViewModel(
+                    settingsRepository = fakeSettingsRepo,
+                    snapRepository = fakeSnapRepo,
+                    backupRepository = fakeBackupRepo,
+                    appScope = isolatedAppScope,
+                    ioDispatcher = ioDispatcher,
+                )
+            val collectJob = launch { vm.uiState.collect() }
+
+            try {
+                val fullPreview =
+                    ImportPreview(
+                        scope = BackupScope.FULL,
+                        snapCount = 2,
+                        duplicateCount = 0,
+                        existingSnapCount = 1,
+                        hasSettings = true,
+                    )
+                fakeBackupRepo.setOperation(BackupOperation.AwaitingConfirm(fullPreview))
+                advanceUntilIdle()
+
+                vm.onImportModeSelected(ImportMode.REPLACE_ALL)
+                vm.onImportConfirmed()
+                advanceUntilIdle()
+                assertEquals(true, vm.uiState.value.showReplaceAllConfirm)
+
+                // Confirm Replace All while the IO coroutine has not yet started
+                vm.onReplaceAllConfirmed()
+                vm.onReplaceAllConfirmed()
+                vm.onImportModeSelected(ImportMode.MERGE)
+                vm.onRestoreSettingsToggled(false)
+                advanceUntilIdle()
+
+                // Still in AwaitingConfirm, but isSubmittingImport hides both dialogs and blocks edits
+                assertEquals(BackupOperation.AwaitingConfirm(fullPreview), vm.uiState.value.backupOperation)
+                assertEquals(true, vm.uiState.value.isSubmittingImport)
+                assertEquals(false, vm.uiState.value.showReplaceAllConfirm)
+                assertEquals(ImportMode.REPLACE_ALL, vm.uiState.value.importMode)
+                assertEquals(true, vm.uiState.value.restoreSettings)
+
+                // Transitioning operation to Importing and then Idle clears isSubmittingImport
+                fakeBackupRepo.setOperation(BackupOperation.Importing)
+                advanceUntilIdle()
+                assertEquals(false, vm.uiState.value.isSubmittingImport)
+
+                ioDispatcher.scheduler.advanceUntilIdle()
+                advanceUntilIdle()
+                assertEquals(1, fakeBackupRepo.confirmImportCalls.size)
+                assertEquals(BackupOperation.Idle, vm.uiState.value.backupOperation)
+                assertEquals(false, vm.uiState.value.isSubmittingImport)
+            } finally {
+                collectJob.cancel()
+                isolatedAppScope.cancel()
+            }
         }
 
     private class FakeSettingsRepository : SettingsRepository {

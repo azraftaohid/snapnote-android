@@ -9,13 +9,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import me.azraftaohid.snapnote.core.common.AppResult
-import me.azraftaohid.snapnote.core.data.DataModule
-import me.azraftaohid.snapnote.core.data.DefaultDraftRepository
-import me.azraftaohid.snapnote.core.data.DefaultSettingsRepository
-import me.azraftaohid.snapnote.core.data.DefaultSnapRepository
-import me.azraftaohid.snapnote.core.data.DraftRepository
-import me.azraftaohid.snapnote.core.data.SettingsRepository
-import me.azraftaohid.snapnote.core.data.SnapRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -112,25 +105,9 @@ class FakeBackupRepository
 @Module
 @TestInstallIn(
     components = [SingletonComponent::class],
-    replaces = [DataModule::class],
+    replaces = [BackupModule::class],
 )
-abstract class TestDataModule {
-    @Binds
-    @Singleton
-    abstract fun bindSettingsRepository(impl: DefaultSettingsRepository): SettingsRepository
-
-    @Binds
-    @Singleton
-    abstract fun bindSnapRepository(impl: DefaultSnapRepository): SnapRepository
-
-    @Binds
-    @Singleton
-    abstract fun bindDraftRepository(impl: DefaultDraftRepository): DraftRepository
-
-    @Binds
-    @Singleton
-    abstract fun bindDocumentStreamProvider(impl: ContentResolverDocumentStreamProvider): DocumentStreamProvider
-
+abstract class FakeBackupModule {
     @Binds
     @Singleton
     abstract fun bindBackupRepository(impl: FakeBackupRepository): BackupRepository

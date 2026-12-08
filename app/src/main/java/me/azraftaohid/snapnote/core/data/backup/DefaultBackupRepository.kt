@@ -161,7 +161,6 @@ class DefaultBackupRepository
             try {
                 if (session == null) {
                     val error = BackupError.InvalidData("No pending import session")
-                    _outcome.value = BackupOutcome.Failed(BackupOperationKind.IMPORT, error)
                     return AppResult.Error(BackupException(error))
                 }
                 _operation.value = BackupOperation.Importing

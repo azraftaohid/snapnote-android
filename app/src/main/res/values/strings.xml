@@ -241,7 +241,7 @@
     <string name="backup_error_not_a_backup_snackbar">This file isn\'t a SnapNote backup.</string>
     <string name="backup_error_unsupported_version_snackbar">This backup was created by a newer version of SnapNote.</string>
     <string name="backup_error_invalid_data_snackbar">This backup is damaged or invalid.</string>
-    <string name="backup_error_limit_exceeded_snackbar">Not enough storage to complete this backup.</string>
+    <string name="backup_error_limit_exceeded_snackbar">This backup is too large, or there isn\'t enough storage.</string>
     <string name="backup_error_busy_snackbar">Another backup operation is already running.</string>
     <string name="backup_error_launch_failed_snackbar">Couldn\'t open the file picker.</string>
     <string name="backup_error_generic_snackbar">Backup operation failed. Please try again.</string>

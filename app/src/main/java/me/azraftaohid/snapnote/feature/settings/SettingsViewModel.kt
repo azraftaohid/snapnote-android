@@ -59,7 +59,11 @@ class SettingsViewModel
                     backupOperation = backupOp,
                     importMode = local.importMode,
                     restoreSettings = local.restoreSettings,
-                    showReplaceAllConfirm = local.showReplaceAllConfirm && backupOp is BackupOperation.AwaitingConfirm,
+                    showReplaceAllConfirm =
+                        local.showReplaceAllConfirm &&
+                            !local.isSubmittingImport &&
+                            backupOp is BackupOperation.AwaitingConfirm,
+                    isSubmittingImport = local.isSubmittingImport,
                     backupMessage = local.localBackupMessage ?: backupOutcome?.toBackupMessage(),
                 )
             }.stateIn(
@@ -86,6 +90,7 @@ class SettingsViewModel
                                         importMode = ImportMode.MERGE,
                                         restoreSettings = true,
                                         showReplaceAllConfirm = false,
+                                        isSubmittingImport = false,
                                     )
                                 }
                             }
@@ -93,8 +98,13 @@ class SettingsViewModel
 
                         else -> {
                             lastAwaitingConfirm = null
-                            if (localState.value.showReplaceAllConfirm) {
-                                localState.update { it.copy(showReplaceAllConfirm = false) }
+                            if (localState.value.showReplaceAllConfirm || localState.value.isSubmittingImport) {
+                                localState.update {
+                                    it.copy(
+                                        showReplaceAllConfirm = false,
+                                        isSubmittingImport = false,
+                                    )
+                                }
                             }
                         }
                     }
@@ -214,16 +224,19 @@ class SettingsViewModel
         }
 
         fun onImportModeSelected(mode: ImportMode) {
+            if (localState.value.isSubmittingImport) return
             localState.update { it.copy(importMode = mode, showReplaceAllConfirm = false) }
         }
 
         fun onRestoreSettingsToggled(enabled: Boolean) {
+            if (localState.value.isSubmittingImport) return
             localState.update { it.copy(restoreSettings = enabled) }
         }
 
         fun onImportConfirmed() {
-            val pending = backupRepository.operation.value as? BackupOperation.AwaitingConfirm ?: return
             val local = localState.value
+            if (local.isSubmittingImport) return
+            val pending = backupRepository.operation.value as? BackupOperation.AwaitingConfirm ?: return
             if (pending.preview.scope == BackupScope.FULL && local.importMode == ImportMode.REPLACE_ALL) {
                 localState.update { it.copy(showReplaceAllConfirm = true) }
                 return
@@ -234,14 +247,17 @@ class SettingsViewModel
                 } else {
                     ImportOptions(mode = local.importMode, restoreSettings = local.restoreSettings)
                 }
+            localState.update { it.copy(isSubmittingImport = true) }
             appScope.launch(ioDispatcher) {
                 backupRepository.confirmImport(options)
             }
         }
 
         fun onReplaceAllConfirmed() {
-            val restoreSettings = localState.value.restoreSettings
-            localState.update { it.copy(showReplaceAllConfirm = false) }
+            val local = localState.value
+            if (local.isSubmittingImport) return
+            val restoreSettings = local.restoreSettings
+            localState.update { it.copy(showReplaceAllConfirm = false, isSubmittingImport = true) }
             appScope.launch(ioDispatcher) {
                 backupRepository.confirmImport(
                     ImportOptions(mode = ImportMode.REPLACE_ALL, restoreSettings = restoreSettings),
@@ -295,6 +311,7 @@ class SettingsViewModel
             val importMode: ImportMode = ImportMode.MERGE,
             val restoreSettings: Boolean = true,
             val showReplaceAllConfirm: Boolean = false,
+            val isSubmittingImport: Boolean = false,
             val localBackupMessage: BackupMessage? = null,
         )
     }

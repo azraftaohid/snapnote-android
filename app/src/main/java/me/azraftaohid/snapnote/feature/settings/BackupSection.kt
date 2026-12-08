@@ -198,6 +198,7 @@ internal fun BackupImportDialogs(
     importMode: ImportMode,
     restoreSettings: Boolean,
     showReplaceAllConfirm: Boolean,
+    isSubmittingImport: Boolean,
     onImportModeSelected: (ImportMode) -> Unit,
     onRestoreSettingsToggled: (Boolean) -> Unit,
     onImportConfirmed: () -> Unit,
@@ -205,6 +206,7 @@ internal fun BackupImportDialogs(
     onReplaceAllConfirmed: () -> Unit,
     onReplaceAllCancelled: () -> Unit,
 ) {
+    if (isSubmittingImport) return
     val pending = operation as? BackupOperation.AwaitingConfirm ?: return
     val preview = pending.preview
 

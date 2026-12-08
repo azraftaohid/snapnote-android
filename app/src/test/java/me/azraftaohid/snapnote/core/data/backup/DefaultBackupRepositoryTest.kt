@@ -206,6 +206,28 @@ class DefaultBackupRepositoryTest {
             val confirmAfterCancel = repo.confirmImport()
             assertTrue(confirmAfterCancel is AppResult.Error)
             assertEquals(BackupOperation.Idle, repo.operation.value)
+            assertNull("Stale confirmImport with no session must not overwrite outcome", repo.outcome.value)
+        }
+
+    @Test
+    fun confirmImportWithNoSession_leavesExistingOutcomeUnchanged() =
+        runTest {
+            val dispatcher = StandardTestDispatcher(testScheduler)
+            val settingsRepo = FakeBackupSettingsRepository()
+            val streamProvider = FakeDocumentStreamProvider()
+            val repo = createRepository(settingsRepo, streamProvider, dispatcher)
+
+            val uri = "content://test/config.zip"
+            assertTrue(repo.export(BackupScope.CONFIG, uri) is AppResult.Success)
+            assertTrue(repo.inspect(uri) is AppResult.Success)
+            assertTrue(repo.confirmImport() is AppResult.Success)
+            val successOutcome = repo.outcome.value
+            assertTrue(successOutcome is BackupOutcome.Imported)
+
+            // A stale second confirmImport returns an error without clobbering the success outcome
+            val staleResult = repo.confirmImport()
+            assertTrue(staleResult is AppResult.Error)
+            assertEquals(successOutcome, repo.outcome.value)
         }
 
     @Test

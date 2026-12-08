@@ -59,6 +59,7 @@ data class SettingsUiState(
     val importMode: ImportMode = ImportMode.MERGE,
     val restoreSettings: Boolean = true,
     val showReplaceAllConfirm: Boolean = false,
+    val isSubmittingImport: Boolean = false,
     val backupMessage: BackupMessage? = null,
 ) {
     val isBackupBusy: Boolean
