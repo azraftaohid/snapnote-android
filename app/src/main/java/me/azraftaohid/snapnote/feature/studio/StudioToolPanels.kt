@@ -1,59 +1,74 @@
 package me.azraftaohid.snapnote.feature.studio
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BorderColor
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.NorthEast
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ColorSwatchRow
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmberContainer
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.StudioCyanContainer
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
+import me.azraftaohid.snapnote.core.designsystem.dockLabelRes
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
-import me.azraftaohid.snapnote.core.rendering.AnnotationRenderSpec
 import me.azraftaohid.snapnote.core.rendering.FontProvider
-import kotlin.math.roundToInt
 
+private val PillShape = RoundedCornerShape(50)
+private val PillVisualHeight = 34.dp
+
+/**
+ * Text dock: `[+ Text] [style capsule] [font capsule]` strip above a full-width color rail.
+ * Text size lives on the floating canvas edge slider ([StudioVerticalEdgeSlider]).
+ */
 @Composable
 internal fun TextToolControlPanel(
     uiState: StudioUiState,
@@ -62,16 +77,14 @@ internal fun TextToolControlPanel(
     onSelectTextColor: (Int) -> Unit,
     onSelectTextBgStyle: (TextBgStyle) -> Unit,
     onSelectTextFont: (TextFontOption) -> Unit,
-    onChangeTextSize: (Float) -> Unit,
-    onTextSizeChangeFinished: () -> Unit,
-    compactSidePanel: Boolean = false,
 ) {
+    val enabled = !uiState.isSaving
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .widthIn(max = 640.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier =
@@ -81,278 +94,269 @@ internal fun TextToolControlPanel(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = ObsidianElevated,
-                border = BorderStroke(1.dp, ShutterAmber),
-                modifier =
-                    Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(
-                            enabled = !uiState.isSaving,
-                            role = Role.Button,
-                            onClick = onAddNewText,
-                        ).testTag("add_another_text_button"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        tint = ShutterAmber,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = stringResource(R.string.add_text_layer),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ShutterAmber,
+            AddTextPill(enabled = enabled, onClick = onAddNewText)
+
+            HairlineCapsuleGroup {
+                TextBgStyle.entries.forEach { bg ->
+                    DockSegment(
+                        label = stringResource(bg.dockLabelRes()),
+                        selected = uiState.pendingTextBgStyle == bg,
+                        enabled = enabled,
+                        activeContainer = ShutterAmberContainer,
+                        activeBorder = ShutterAmber,
+                        activeContent = TextPrimaryDark,
+                        testTag = "editor_text_bg_${bg.name.lowercase()}",
+                        onClick = { onSelectTextBgStyle(bg) },
                     )
                 }
             }
 
-            TextBgStyle.entries.forEach { bg ->
-                val selected = uiState.pendingTextBgStyle == bg
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectTextBgStyle(bg) },
-                    enabled = !uiState.isSaving,
-                    label = { Text(stringResource(bg.labelRes()), fontSize = 12.sp) },
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = ShutterAmber,
-                            selectedLabelColor = Color(0xFF140B00),
-                        ),
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_text_bg_${bg.name.lowercase()}"),
-                )
-            }
-
-            TextFontOption.entries.forEach { fontOpt ->
-                val selected = uiState.pendingTextFont == fontOpt
-                val chipFontFamily = remember(fontProvider, fontOpt) { fontProvider.toComposeFontFamily(fontOpt) }
-                FilterChip(
-                    selected = selected,
-                    onClick = { onSelectTextFont(fontOpt) },
-                    enabled = !uiState.isSaving,
-                    label = {
-                        Text(
-                            text = stringResource(fontOpt.labelRes()),
-                            fontFamily = chipFontFamily,
-                            fontSize = 12.sp,
-                        )
-                    },
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudioCyan,
-                            selectedLabelColor = Color(0xFF001E2C),
-                        ),
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_text_font_${fontOpt.name.lowercase()}"),
-                )
-            }
-        }
-
-        if (compactSidePanel) {
-            ColorSwatchRow(
-                selectedColorArgb = uiState.pendingTextColorArgb,
-                onSelectColor = onSelectTextColor,
-                tagPrefix = "editor_text_color",
-            )
-            TextSizeSliderRow(
-                textSizeSp = uiState.pendingTextSizeSp,
-                enabled = !uiState.isSaving,
-                onChangeTextSize = onChangeTextSize,
-                onTextSizeChangeFinished = onTextSizeChangeFinished,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ColorSwatchRow(
-                        selectedColorArgb = uiState.pendingTextColorArgb,
-                        onSelectColor = onSelectTextColor,
-                        tagPrefix = "editor_text_color",
+            HairlineCapsuleGroup {
+                TextFontOption.entries.forEach { fontOpt ->
+                    val chipFontFamily = remember(fontProvider, fontOpt) { fontProvider.toComposeFontFamily(fontOpt) }
+                    DockSegment(
+                        label = stringResource(fontOpt.labelRes()),
+                        fontFamily = chipFontFamily,
+                        selected = uiState.pendingTextFont == fontOpt,
+                        enabled = enabled,
+                        activeContainer = ObsidianElevated,
+                        activeBorder = HairlineBorder,
+                        activeContent = ShutterAmber,
+                        testTag = "editor_text_font_${fontOpt.name.lowercase()}",
+                        onClick = { onSelectTextFont(fontOpt) },
                     )
                 }
-                TextSizeSliderRow(
-                    textSizeSp = uiState.pendingTextSizeSp,
-                    enabled = !uiState.isSaving,
-                    onChangeTextSize = onChangeTextSize,
-                    onTextSizeChangeFinished = onTextSizeChangeFinished,
-                    modifier = Modifier.width(120.dp),
-                )
             }
         }
-    }
-}
 
-@Composable
-private fun TextSizeSliderRow(
-    textSizeSp: Float,
-    enabled: Boolean,
-    onChangeTextSize: (Float) -> Unit,
-    onTextSizeChangeFinished: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val sizeSliderCd = stringResource(R.string.studio_text_size_slider_cd)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier,
-    ) {
-        Text(
-            text =
-                stringResource(
-                    R.string.studio_text_size_value_format,
-                    textSizeSp.roundToInt(),
-                ),
-            style = MaterialTheme.typography.labelSmall,
-            color = ShutterAmber,
-        )
-        Slider(
-            value = textSizeSp,
-            onValueChange = onChangeTextSize,
-            onValueChangeFinished = onTextSizeChangeFinished,
+        ColorSwatchRow(
+            selectedColorArgb = uiState.pendingTextColorArgb,
+            onSelectColor = onSelectTextColor,
+            tagPrefix = "editor_text_color",
             enabled = enabled,
-            valueRange = AnnotationRenderSpec.TEXT_MIN_FONT_SIZE_SP..AnnotationRenderSpec.TEXT_MAX_FONT_SIZE_SP,
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = ShutterAmber,
-                    activeTrackColor = ShutterAmber,
-                ),
-            modifier =
-                Modifier
-                    .semantics { contentDescription = sizeSliderCd }
-                    .testTag("editor_text_size_slider"),
         )
     }
 }
 
+/**
+ * Sketch dock: tactile icon + label brush pills above a full-width color rail.
+ * Brush width lives on the floating canvas edge slider ([StudioVerticalEdgeSlider]).
+ */
 @Composable
 internal fun SketchToolControlPanel(
     uiState: StudioUiState,
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
-    onChangeBrushWidth: (Float) -> Unit,
-    compactSidePanel: Boolean = false,
 ) {
+    val enabled = !uiState.isSaving
     Column(
         modifier =
             Modifier
                 .fillMaxWidth()
                 .widthIn(max = 640.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Row(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .horizontalScroll(rememberScrollState())
+                    .selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             BrushType.entries.forEach { brush ->
-                val selected = uiState.brushType == brush
-                FilterChip(
-                    selected = selected,
+                BrushPill(
+                    brush = brush,
+                    selected = uiState.brushType == brush,
+                    enabled = enabled,
                     onClick = { onSelectBrushType(brush) },
-                    enabled = !uiState.isSaving,
-                    label = { Text(stringResource(brush.labelRes()), fontSize = 12.sp) },
-                    colors =
-                        FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = StudioCyan,
-                            selectedLabelColor = Color(0xFF001E2C),
-                        ),
-                    modifier =
-                        Modifier
-                            .minimumInteractiveComponentSize()
-                            .testTag("editor_brush_type_${brush.name.lowercase()}"),
                 )
             }
         }
 
-        if (compactSidePanel) {
-            ColorSwatchRow(
-                selectedColorArgb = uiState.brushColorArgb,
-                onSelectColor = onSelectBrushColor,
-                tagPrefix = "editor_brush_color",
+        ColorSwatchRow(
+            selectedColorArgb = uiState.brushColorArgb,
+            onSelectColor = onSelectBrushColor,
+            tagPrefix = "editor_brush_color",
+            enabled = enabled,
+        )
+    }
+}
+
+@Composable
+private fun AddTextPill(
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    val addTextCd = stringResource(R.string.add_text_layer)
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clip(PillShape)
+                .semantics { contentDescription = addTextCd }
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .testTag("add_another_text_button"),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .height(PillVisualHeight)
+                    .clip(PillShape)
+                    .background(ObsidianSurfaceVariant, PillShape)
+                    .border(1.dp, HairlineBorder, PillShape)
+                    .padding(start = 8.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            val tint = if (enabled) ShutterAmber else ShutterAmber.copy(alpha = 0.38f)
+            Icon(
+                imageVector = Icons.Default.Add,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(16.dp),
             )
-            BrushWidthSliderRow(
-                brushWidthDp = uiState.brushWidthDp,
-                enabled = !uiState.isSaving,
-                onChangeBrushWidth = onChangeBrushWidth,
-                modifier = Modifier.fillMaxWidth(),
+            Text(
+                text = stringResource(R.string.studio_mode_text_short),
+                style = MaterialTheme.typography.labelLarge,
+                color = tint,
+                maxLines = 1,
+                // The clickable parent already announces "Add Text"; avoid a second readout.
+                modifier = Modifier.clearAndSetSemantics {},
             )
-        } else {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Box(modifier = Modifier.weight(1f)) {
-                    ColorSwatchRow(
-                        selectedColorArgb = uiState.brushColorArgb,
-                        onSelectColor = onSelectBrushColor,
-                        tagPrefix = "editor_brush_color",
-                    )
-                }
-                BrushWidthSliderRow(
-                    brushWidthDp = uiState.brushWidthDp,
-                    enabled = !uiState.isSaving,
-                    onChangeBrushWidth = onChangeBrushWidth,
-                    modifier = Modifier.width(120.dp),
-                )
-            }
+        }
+    }
+}
+
+/** Dark hairline capsule drawn behind a row of 48dp-tall segments (visual 40dp tall). */
+@Composable
+private fun HairlineCapsuleGroup(content: @Composable RowScope.() -> Unit) {
+    Box(contentAlignment = Alignment.Center) {
+        Box(
+            modifier =
+                Modifier
+                    .matchParentSize()
+                    .padding(vertical = 4.dp)
+                    .clip(PillShape)
+                    .background(ObsidianSurfaceVariant, PillShape)
+                    .border(1.dp, HairlineBorder, PillShape),
+        )
+        Row(
+            modifier =
+                Modifier
+                    .padding(horizontal = 3.dp)
+                    .selectableGroup(),
+            verticalAlignment = Alignment.CenterVertically,
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun DockSegment(
+    label: String,
+    selected: Boolean,
+    enabled: Boolean,
+    activeContainer: Color,
+    activeBorder: Color,
+    activeContent: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    fontFamily: FontFamily? = null,
+) {
+    val contentColor =
+        (if (selected) activeContent else TextSecondaryDark)
+            .let { if (enabled) it else it.copy(alpha = 0.38f) }
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clip(PillShape)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier =
+                Modifier
+                    .height(32.dp)
+                    .clip(PillShape)
+                    .then(
+                        if (selected) {
+                            Modifier
+                                .background(activeContainer, PillShape)
+                                .border(1.dp, activeBorder, PillShape)
+                        } else {
+                            Modifier
+                        },
+                    ).padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontFamily = fontFamily,
+                color = contentColor,
+                maxLines = 1,
+            )
         }
     }
 }
 
 @Composable
-private fun BrushWidthSliderRow(
-    brushWidthDp: Float,
+private fun BrushPill(
+    brush: BrushType,
+    selected: Boolean,
     enabled: Boolean,
-    onChangeBrushWidth: (Float) -> Unit,
-    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
 ) {
-    val widthSliderCd = stringResource(R.string.studio_brush_width_slider_cd)
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier,
+    val baseContent = if (selected) StudioCyan else TextPrimaryDark
+    val contentColor = if (enabled) baseContent else baseContent.copy(alpha = 0.38f)
+    Box(
+        modifier =
+            Modifier
+                .heightIn(min = 48.dp)
+                .widthIn(min = 48.dp)
+                .clip(PillShape)
+                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                .testTag("editor_brush_type_${brush.name.lowercase()}"),
+        contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text =
-                stringResource(
-                    R.string.studio_brush_width_value_format,
-                    brushWidthDp.roundToInt(),
-                ),
-            style = MaterialTheme.typography.labelSmall,
-            color = StudioCyan,
-        )
-        Slider(
-            value = brushWidthDp,
-            onValueChange = onChangeBrushWidth,
-            enabled = enabled,
-            valueRange = AnnotationRenderSpec.BRUSH_MIN_WIDTH_DP..AnnotationRenderSpec.BRUSH_MAX_WIDTH_DP,
-            colors =
-                SliderDefaults.colors(
-                    thumbColor = StudioCyan,
-                    activeTrackColor = StudioCyan,
-                ),
+        Row(
             modifier =
                 Modifier
-                    .semantics { contentDescription = widthSliderCd }
-                    .testTag("editor_brush_width_slider"),
-        )
+                    .height(PillVisualHeight)
+                    .clip(PillShape)
+                    .background(if (selected) StudioCyanContainer else ObsidianSurfaceVariant, PillShape)
+                    .border(1.dp, if (selected) StudioCyan else HairlineBorder, PillShape)
+                    .padding(start = 10.dp, end = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = brush.icon(),
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp),
+            )
+            Text(
+                text = stringResource(brush.dockLabelRes()),
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+            )
+        }
     }
 }
+
+private fun BrushType.icon(): ImageVector =
+    when (this) {
+        BrushType.INK_PEN -> Icons.Default.Edit
+        BrushType.HIGHLIGHTER -> Icons.Default.BorderColor
+        BrushType.ARROW_CALLOUT -> Icons.Default.NorthEast
+        BrushType.NEON_GLOW -> Icons.Default.AutoAwesome
+    }

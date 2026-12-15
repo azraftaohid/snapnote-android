@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -29,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -39,8 +39,14 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 /**
- * Shared studio circular icon button with a 42.dp visual obsidian ring centered inside a
- * 48.dp accessible touch target so visual rhythm stays consistent across all screens.
+ * Shared matte-carbon circular icon button: a 42.dp visual circle with a 1.dp hairline border,
+ * centered inside a 48.dp accessible touch target so visual rhythm stays consistent across screens.
+ *
+ * Accent rings are opt-in via [highlightBorder]; navigation buttons (Back, Retake) stay neutral so
+ * the accent is reserved for active selections and primary CTAs.
+ *
+ * @param translucent use the frosted [SurfaceScrim] fill for buttons floating over the viewfinder
+ *   or the photo canvas instead of the opaque [ObsidianSurfaceVariant].
  */
 @Composable
 fun StudioCircleIconButton(
@@ -51,14 +57,15 @@ fun StudioCircleIconButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     highlightBorder: Boolean = false,
+    translucent: Boolean = false,
 ) {
+    val containerColor = if (translucent) SurfaceScrim else ObsidianSurfaceVariant
     val borderColor =
         when {
-            highlightBorder -> ShutterAmber.copy(alpha = 0.7f)
-            enabled -> Color.White.copy(alpha = 0.22f)
-            else -> Color.White.copy(alpha = 0.08f)
+            highlightBorder && enabled -> ShutterAmber.copy(alpha = 0.7f)
+            else -> HairlineBorder
         }
-    val resolvedTint = if (enabled) Color.White else Color.White.copy(alpha = 0.28f)
+    val resolvedTint = if (enabled) TextPrimaryDark else TextPrimaryDark.copy(alpha = 0.28f)
 
     Box(
         modifier =
@@ -75,7 +82,7 @@ fun StudioCircleIconButton(
                 Modifier
                     .requiredSize(42.dp)
                     .clip(CircleShape)
-                    .background(ObsidianSurface, CircleShape)
+                    .background(containerColor, CircleShape)
                     .border(width = 1.dp, color = borderColor, shape = CircleShape),
             contentAlignment = Alignment.Center,
         ) {
@@ -90,7 +97,12 @@ fun StudioCircleIconButton(
 }
 
 /**
- * Shared unified studio header used across Recent Captures and Studio Settings.
+ * Shared flat matte-carbon header used across Recent Captures and Studio Settings.
+ *
+ * Applies the top status-bar + display-cutout insets exactly once. Horizontally it also clears a
+ * side (landscape 3-button) navigation bar, so the 640.dp-capped row never sits under it and centres
+ * in the same frame as screen content padded with `navigationBars ∪ displayCutout`. [trailingContent]
+ * hosts optional header actions (e.g. a Grid/List toggle); keep it within what fits at w320dp.
  */
 @Composable
 fun StudioScreenHeader(
@@ -100,6 +112,7 @@ fun StudioScreenHeader(
     onNavigateBack: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    trailingContent: @Composable () -> Unit = {},
 ) {
     Box(
         modifier =
@@ -108,6 +121,7 @@ fun StudioScreenHeader(
                 .windowInsetsPadding(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 ).padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
@@ -129,7 +143,6 @@ fun StudioScreenHeader(
                     icon = Icons.AutoMirrored.Filled.ArrowBack,
                     contentDescription = backContentDescription,
                     testTag = backButtonTestTag,
-                    highlightBorder = true,
                     onClick = onNavigateBack,
                 )
 
@@ -137,7 +150,7 @@ fun StudioScreenHeader(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
+                        color = TextPrimaryDark,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -145,12 +158,19 @@ fun StudioScreenHeader(
                         Text(
                             text = subtitle,
                             style = MaterialTheme.typography.labelSmall,
-                            color = ShutterAmber,
+                            color = TextSecondaryDark,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                trailingContent()
             }
         }
     }

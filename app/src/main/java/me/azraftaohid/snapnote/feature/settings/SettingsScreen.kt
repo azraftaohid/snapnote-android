@@ -2,37 +2,28 @@ package me.azraftaohid.snapnote.feature.settings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -42,9 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -57,7 +47,10 @@ import me.azraftaohid.snapnote.core.designsystem.CoralAlert
 import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioHairlineDivider
 import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
+import me.azraftaohid.snapnote.core.designsystem.StudioSectionGroup
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
@@ -177,7 +170,7 @@ fun SettingsScreen(
     onReplaceAllCancelled: () -> Unit = {},
     onBackupMessageHandled: () -> Unit = {},
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val settings = uiState.settings
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var showClearSnapsDialog by rememberSaveable { mutableStateOf(false) }
@@ -205,7 +198,7 @@ fun SettingsScreen(
 
     LaunchedEffect(uiState.backupMessage) {
         val backupMessage = uiState.backupMessage ?: return@LaunchedEffect
-        val message = formatBackupMessage(context.resources, backupMessage)
+        val message = formatBackupMessage(resources, backupMessage)
         snackbarHostState.currentSnackbarData?.dismiss()
         snackbarHostState.showSnackbar(
             message = message,
@@ -246,7 +239,7 @@ fun SettingsScreen(
                 Snackbar(
                     snackbarData = data,
                     containerColor = ObsidianElevated,
-                    contentColor = Color.White,
+                    contentColor = TextPrimaryDark,
                     actionColor = ShutterAmber,
                     shape = RoundedCornerShape(14.dp),
                 )
@@ -267,7 +260,7 @@ fun SettingsScreen(
                     top = 8.dp,
                     bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
                 ),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
             item(key = "section_after_capture") {
                 AfterCaptureSection(
@@ -319,56 +312,28 @@ fun SettingsScreen(
                 )
             }
 
-            item(key = "section_clear_snaps") {
-                OutlinedButton(
-                    onClick = { showClearSnapsDialog = true },
-                    enabled = !uiState.isClearingSnaps && !uiState.isBackupBusy,
-                    modifier =
-                        Modifier
-                            .widthIn(max = 640.dp)
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("clear_all_snaps_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, CoralAlert.copy(alpha = 0.4f)),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteSweep,
-                        contentDescription = null,
-                        tint = CoralAlert,
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.clear_all_snaps),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = CoralAlert,
-                    )
-                }
-            }
-
             item(key = "section_reset") {
-                OutlinedButton(
-                    onClick = { showResetDialog = true },
-                    enabled = !uiState.isBackupBusy,
-                    modifier =
-                        Modifier
-                            .widthIn(max = 640.dp)
-                            .fillMaxWidth()
-                            .heightIn(min = 50.dp)
-                            .testTag("reset_settings_button"),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.14f)),
+                StudioSectionGroup(
+                    eyebrow = stringResource(R.string.settings_section_reset),
+                    modifier = Modifier.widthIn(max = 640.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.RestartAlt,
-                        contentDescription = null,
-                        tint = ShutterAmber,
+                    SettingsActionRow(
+                        icon = Icons.Default.DeleteSweep,
+                        iconTint = CoralAlert,
+                        title = stringResource(R.string.clear_all_snaps),
+                        titleColor = CoralAlert,
+                        enabled = !uiState.isClearingSnaps && !uiState.isBackupBusy,
+                        testTag = "clear_all_snaps_button",
+                        onClick = { showClearSnapsDialog = true },
                     )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.reset_to_defaults),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
+                    StudioHairlineDivider()
+                    SettingsActionRow(
+                        icon = Icons.Default.RestartAlt,
+                        iconTint = ShutterAmber,
+                        title = stringResource(R.string.reset_to_defaults),
+                        enabled = !uiState.isBackupBusy,
+                        testTag = "reset_settings_button",
+                        onClick = { showResetDialog = true },
                     )
                 }
             }

@@ -148,6 +148,25 @@ class CameraScreenLandscapeTest {
             }
         }
 
+        // Compact landscape mode pill cycles the post-capture mode and announces the active one.
+        composeTestRule.onNodeWithTag("post_capture_mode_pill").assertContentDescriptionEquals("After capture: Text")
+        composeTestRule.onNodeWithTag("post_capture_mode_pill").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule
+                    .onNodeWithTag("post_capture_mode_pill")
+                    .assertContentDescriptionEquals("After capture: Sketch")
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assertContentDescriptionEquals("Recent Captures")
+        composeTestRule
+            .onNodeWithTag("switch_camera_lens_button")
+            .assertContentDescriptionEquals("Switch Camera Lens")
+
         // Verify TalkBack semantics & state survival across recreate() in landscape
         composeTestRule.onNodeWithTag("capture_shutter_button").assertContentDescriptionEquals("Capture Photo")
         composeTestRule.onNodeWithTag("zoom_option_2_0x").performClick()
@@ -198,6 +217,7 @@ class CameraScreenLandscapeTest {
                         onCapturePhoto = { _, _ -> },
                         onImportPhoto = {},
                         onOpenSettings = {},
+                        onSelectPostCaptureMode = {},
                         onCyclePostCaptureMode = {},
                         onOpenRecentCaptures = {},
                         onSnackbarHandled = {},

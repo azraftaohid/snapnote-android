@@ -1,7 +1,6 @@
 package me.azraftaohid.snapnote.feature.settings
 
 import android.content.res.Resources
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,8 +13,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,9 +26,7 @@ import androidx.compose.material.icons.filled.FolderZip
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
 import androidx.compose.material3.Text
@@ -36,8 +35,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -53,9 +50,16 @@ import me.azraftaohid.snapnote.core.data.backup.BackupScope
 import me.azraftaohid.snapnote.core.data.backup.ImportMode
 import me.azraftaohid.snapnote.core.data.backup.ImportPreview
 import me.azraftaohid.snapnote.core.designsystem.CoralAlert
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmberContainer
+import me.azraftaohid.snapnote.core.designsystem.StudioHairlineDivider
+import me.azraftaohid.snapnote.core.designsystem.StudioSectionGroup
+import me.azraftaohid.snapnote.core.designsystem.TextMutedDark
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 
 @Composable
 internal fun BackupSection(
@@ -73,16 +77,20 @@ internal fun BackupSection(
             BackupOperation.Idle, is BackupOperation.AwaitingConfirm -> null
         }
 
-    SettingsSectionCard(
-        title = stringResource(R.string.settings_section_backup),
-        modifier = Modifier.testTag("section_backup"),
+    StudioSectionGroup(
+        eyebrow = stringResource(R.string.settings_section_backup),
+        modifier =
+            Modifier
+                .widthIn(max = 640.dp)
+                .testTag("section_backup"),
     ) {
         if (busyStatusText != null) {
             Row(
                 modifier =
                     Modifier
                         .fillMaxWidth()
-                        .padding(bottom = 12.dp)
+                        .heightIn(min = 48.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                         .semantics(mergeDescendants = true) {
                             stateDescription = busyStatusText
                         },
@@ -93,102 +101,50 @@ internal fun BackupSection(
                     strokeWidth = 2.dp,
                     color = ShutterAmber,
                 )
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = busyStatusText,
                     style = MaterialTheme.typography.bodyMedium,
                     color = ShutterAmber,
                 )
             }
+            StudioHairlineDivider()
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            BackupActionButton(
-                icon = Icons.Default.CloudUpload,
-                title = stringResource(R.string.backup_export_settings),
-                subtitle = null,
-                enabled = !isBusy,
-                busyStateDescription = busyStatusText,
-                testTag = "export_settings_button",
-                onClick = onExportSettings,
-            )
-
-            BackupActionButton(
-                icon = Icons.Default.FolderZip,
-                title = stringResource(R.string.backup_export_all),
-                subtitle = stringResource(R.string.backup_export_all_subtitle),
-                enabled = !isBusy,
-                busyStateDescription = busyStatusText,
-                testTag = "export_all_button",
-                onClick = onExportAll,
-            )
-
-            BackupActionButton(
-                icon = Icons.Default.CloudDownload,
-                title = stringResource(R.string.backup_import),
-                subtitle = null,
-                enabled = !isBusy,
-                busyStateDescription = busyStatusText,
-                testTag = "import_backup_button",
-                onClick = onImportBackup,
-            )
-        }
-
-        Spacer(modifier = Modifier.height(12.dp))
+        SettingsActionRow(
+            icon = Icons.Default.CloudUpload,
+            title = stringResource(R.string.backup_export_settings),
+            enabled = !isBusy,
+            busyStateDescription = busyStatusText,
+            testTag = "export_settings_button",
+            onClick = onExportSettings,
+        )
+        StudioHairlineDivider()
+        SettingsActionRow(
+            icon = Icons.Default.FolderZip,
+            title = stringResource(R.string.backup_export_all),
+            subtitle = stringResource(R.string.backup_export_all_subtitle),
+            enabled = !isBusy,
+            busyStateDescription = busyStatusText,
+            testTag = "export_all_button",
+            onClick = onExportAll,
+        )
+        StudioHairlineDivider()
+        SettingsActionRow(
+            icon = Icons.Default.CloudDownload,
+            title = stringResource(R.string.backup_import),
+            enabled = !isBusy,
+            busyStateDescription = busyStatusText,
+            testTag = "import_backup_button",
+            onClick = onImportBackup,
+        )
+        StudioHairlineDivider()
         Text(
             text = stringResource(R.string.backup_unencrypted_notice),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = TextMutedDark,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
         )
-    }
-}
-
-@Composable
-private fun BackupActionButton(
-    icon: ImageVector,
-    title: String,
-    subtitle: String?,
-    enabled: Boolean,
-    busyStateDescription: String?,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    OutlinedButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier =
-            Modifier
-                .fillMaxWidth()
-                .heightIn(min = 50.dp)
-                .semantics {
-                    if (busyStateDescription != null) {
-                        stateDescription = busyStateDescription
-                    }
-                }.testTag(testTag),
-        shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = if (enabled) 0.14f else 0.06f)),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (enabled) ShutterAmber else MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(10.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.labelLarge,
-                color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
     }
 }
 
@@ -279,11 +235,11 @@ private fun FullImportConfirmDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        modifier = Modifier.testTag("import_confirm_dialog"),
-        containerColor = ObsidianSurface,
-        titleContentColor = MaterialTheme.colorScheme.onSurface,
-        textContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-        shape = RoundedCornerShape(20.dp),
+        modifier = SettingsDialogModifier.testTag("import_confirm_dialog"),
+        containerColor = ObsidianElevated,
+        titleContentColor = TextPrimaryDark,
+        textContentColor = TextSecondaryDark,
+        shape = SettingsDialogShape,
         title = {
             Text(
                 text = stringResource(R.string.backup_import_full_dialog_title),
@@ -299,7 +255,7 @@ private fun FullImportConfirmDialog(
                     Text(
                         text = pluralStringResource(R.plurals.backup_import_preview_snaps, preview.snapCount, preview.snapCount),
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = TextPrimaryDark,
                         fontWeight = FontWeight.Medium,
                     )
                     if (preview.duplicateCount > 0) {
@@ -311,26 +267,32 @@ private fun FullImportConfirmDialog(
                                     preview.duplicateCount,
                                 ),
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = TextSecondaryDark,
                         )
                     }
                 }
 
-                ImportModeOptionRow(
-                    title = stringResource(R.string.backup_import_mode_merge_title),
-                    subtitle = stringResource(R.string.backup_import_mode_merge_subtitle),
-                    selected = importMode == ImportMode.MERGE,
-                    testTag = "import_mode_merge",
-                    onClick = { onImportModeSelected(ImportMode.MERGE) },
-                )
+                // One radio group so TalkBack announces "1 of 2" across the import modes.
+                Column(
+                    modifier = Modifier.selectableGroup().testTag("import_mode_group"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ImportModeOptionRow(
+                        title = stringResource(R.string.backup_import_mode_merge_title),
+                        subtitle = stringResource(R.string.backup_import_mode_merge_subtitle),
+                        selected = importMode == ImportMode.MERGE,
+                        testTag = "import_mode_merge",
+                        onClick = { onImportModeSelected(ImportMode.MERGE) },
+                    )
 
-                ImportModeOptionRow(
-                    title = stringResource(R.string.backup_import_mode_replace_title),
-                    subtitle = stringResource(R.string.backup_import_mode_replace_subtitle),
-                    selected = importMode == ImportMode.REPLACE_ALL,
-                    testTag = "import_mode_replace",
-                    onClick = { onImportModeSelected(ImportMode.REPLACE_ALL) },
-                )
+                    ImportModeOptionRow(
+                        title = stringResource(R.string.backup_import_mode_replace_title),
+                        subtitle = stringResource(R.string.backup_import_mode_replace_subtitle),
+                        selected = importMode == ImportMode.REPLACE_ALL,
+                        testTag = "import_mode_replace",
+                        onClick = { onImportModeSelected(ImportMode.REPLACE_ALL) },
+                    )
+                }
 
                 SettingSwitchRow(
                     icon = Icons.Default.Tune,
@@ -339,6 +301,7 @@ private fun FullImportConfirmDialog(
                     checked = restoreSettings,
                     testTag = "import_restore_settings_switch",
                     onCheckedChange = onRestoreSettingsToggled,
+                    horizontalPadding = 4.dp,
                 )
             }
         },
@@ -352,7 +315,7 @@ private fun FullImportConfirmDialog(
             ) {
                 Text(
                     text = stringResource(R.string.cancel_action),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondaryDark,
                 )
             }
         },
@@ -382,8 +345,8 @@ private fun ImportModeOptionRow(
     testTag: String,
     onClick: () -> Unit,
 ) {
-    val borderColor = if (selected) ShutterAmber else Color(0xFF2B3142)
-    val bgColor = if (selected) Color(0xFF281D12) else ObsidianElevated
+    val borderColor = if (selected) ShutterAmber else HairlineBorder
+    val bgColor = if (selected) ShutterAmberContainer else ObsidianSurfaceVariant
 
     Row(
         modifier =
@@ -407,14 +370,14 @@ private fun ImportModeOptionRow(
                 style = MaterialTheme.typography.titleMedium,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = TextPrimaryDark,
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodyMedium,
                 fontSize = 12.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = TextSecondaryDark,
             )
         }
         Spacer(modifier = Modifier.width(8.dp))

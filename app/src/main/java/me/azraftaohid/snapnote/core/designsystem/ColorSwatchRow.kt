@@ -20,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
@@ -45,12 +46,54 @@ fun annotationColorNameRes(colorArgb: Int): Int =
         else -> R.string.selected_color_cd
     }
 
+private val SwatchDotSize = 30.dp
+private val SwatchRingWidth = 2.dp
+private val SwatchRingGap = 2.dp
+private val SwatchRingSize = SwatchDotSize + (SwatchRingGap + SwatchRingWidth) * 2
+private const val DISABLED_SWATCH_ALPHA = 0.38f
+
+/** Dark check ink; matches `AnnotationRenderSpec.SOLID_BANNER_DARK_TEXT_ARGB` (Ink Black). */
+internal val SwatchCheckDark = Color(0xFF111318)
+
+/** Light check ink; matches `AnnotationRenderSpec.SOLID_BANNER_LIGHT_TEXT_ARGB`. */
+internal val SwatchCheckLight = Color.White
+
+/** WCAG 2.x contrast ratio between two opaque colors (1:1 to 21:1). */
+internal fun wcagContrastRatio(
+    first: Color,
+    second: Color,
+): Float {
+    val l1 = first.luminance()
+    val l2 = second.luminance()
+    return (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+}
+
+/**
+ * Check-mark tint for a selected swatch: whichever of [SwatchCheckDark] / [SwatchCheckLight] has the
+ * higher WCAG contrast against [swatch] (same rule as `AnnotationRenderSpec.solidBannerTextColorArgb`).
+ */
+internal fun swatchCheckTint(swatch: Color): Color =
+    if (wcagContrastRatio(SwatchCheckDark, swatch) >= wcagContrastRatio(SwatchCheckLight, swatch)) {
+        SwatchCheckDark
+    } else {
+        SwatchCheckLight
+    }
+
+/**
+ * Horizontal radio group over the fixed [AnnotationPalette]. Each swatch is a 48.dp touch target
+ * holding a 30.dp color dot; the selected dot gets a crisp [activeRingColor] outer ring separated
+ * from it by a dark gap, plus a contrast-aware check mark.
+ *
+ * @param enabled when false, swatches ignore clicks, expose a disabled state to TalkBack, and dim.
+ */
 @Composable
 fun ColorSwatchRow(
     selectedColorArgb: Int,
     onSelectColor: (Int) -> Unit,
     tagPrefix: String,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    activeRingColor: Color = TextPrimaryDark,
 ) {
     Row(
         modifier =
@@ -73,6 +116,7 @@ fun ColorSwatchRow(
                         .semantics { contentDescription = colorName }
                         .selectable(
                             selected = selected,
+                            enabled = enabled,
                             role = Role.RadioButton,
                             onClick = { onSelectColor(colorArgb) },
                         ).testTag("${tagPrefix}_$index"),
@@ -81,24 +125,36 @@ fun ColorSwatchRow(
                 Box(
                     modifier =
                         Modifier
-                            .requiredSize(34.dp)
-                            .clip(CircleShape)
-                            .background(composeColor, CircleShape)
-                            .border(
-                                width = if (selected) 2.5.dp else 1.dp,
-                                color = if (selected) ShutterAmber else Color.White.copy(alpha = 0.25f),
-                                shape = CircleShape,
+                            .requiredSize(SwatchRingSize)
+                            .alpha(if (enabled) 1f else DISABLED_SWATCH_ALPHA)
+                            .then(
+                                if (selected) {
+                                    Modifier
+                                        .background(ObsidianBackground, CircleShape)
+                                        .border(SwatchRingWidth, activeRingColor, CircleShape)
+                                } else {
+                                    Modifier
+                                },
                             ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        val checkTint = if (composeColor.luminance() > 0.5f) Color.Black else Color.White
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = checkTint,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    Box(
+                        modifier =
+                            Modifier
+                                .requiredSize(SwatchDotSize)
+                                .clip(CircleShape)
+                                .background(composeColor, CircleShape)
+                                .border(width = 1.dp, color = Color.White.copy(alpha = 0.2f), shape = CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = swatchCheckTint(composeColor),
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
             }

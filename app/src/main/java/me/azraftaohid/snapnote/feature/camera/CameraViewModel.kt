@@ -10,6 +10,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -23,6 +25,8 @@ import me.azraftaohid.snapnote.core.media.BoundedBitmapDecoder
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.storage.SnapFileStore
+import java.io.File
+import java.io.IOException
 import javax.inject.Inject
 
 @HiltViewModel
@@ -77,9 +81,17 @@ class CameraViewModel
                 }
             }
             viewModelScope.launch {
-                snapRepository.snaps.collect { snaps ->
-                    _uiState.update { it.copy(savedSnapCount = snaps.size) }
-                }
+                snapRepository.snaps
+                    .map { snaps ->
+                        // snaps are ordered createdAtMillis DESC, so the first entry is the newest.
+                        // Path resolution canonicalizes against the filesystem, so keep it off Main.
+                        snaps.size to snaps.firstOrNull()?.renderFile?.let(::resolveRenderFileOrNull)
+                    }.flowOn(ioDispatcher)
+                    .collect { (count, latestRenderFile) ->
+                        _uiState.update {
+                            it.copy(savedSnapCount = count, latestSnapRenderFile = latestRenderFile)
+                        }
+                    }
             }
             viewModelScope.launch {
                 cameraSessionController.sessionState.collect { snapshot ->
@@ -268,13 +280,30 @@ class CameraViewModel
                     PostCaptureBehavior.FREEHAND_SKETCH -> PostCaptureBehavior.ASK_EVERY_TIME
                     PostCaptureBehavior.ASK_EVERY_TIME -> PostCaptureBehavior.INSTANT_TEXT
                 }
+            persistPostCaptureBehavior(next)
+        }
+
+        fun onSelectPostCaptureMode(behavior: PostCaptureBehavior) {
+            persistPostCaptureBehavior(behavior)
+        }
+
+        private fun persistPostCaptureBehavior(behavior: PostCaptureBehavior) {
             viewModelScope.launch {
-                val result = settingsRepository.updatePostCaptureBehavior(next)
+                val result = settingsRepository.updatePostCaptureBehavior(behavior)
                 if (result is AppResult.Error) {
                     _uiState.update { it.copy(snackbarEvent = CameraSnackbarEvent.SETTINGS_UPDATE_FAILED) }
                 }
             }
         }
+
+        private fun resolveRenderFileOrNull(relativeName: String): File? =
+            try {
+                snapFileStore.resolveSnapFile(relativeName)
+            } catch (_: IllegalArgumentException) {
+                null
+            } catch (_: IOException) {
+                null
+            }
 
         fun onCapturePhoto(
             viewportAspectRatio: Float,

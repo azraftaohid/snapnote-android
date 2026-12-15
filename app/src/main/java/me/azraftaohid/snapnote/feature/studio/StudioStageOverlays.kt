@@ -29,7 +29,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -37,9 +36,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.CoralAlert
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.MintSuccess
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 
@@ -64,11 +68,11 @@ internal fun BoxScope.StudioDragToTrashZone(
         )
         Surface(
             shape = RoundedCornerShape(50),
-            color = if (isDraggingOverTrash) CoralAlert else Color(0xD9161922),
+            color = if (isDraggingOverTrash) CoralAlert else SurfaceScrim,
             border =
                 BorderStroke(
-                    width = 1.5.dp,
-                    color = if (isDraggingOverTrash) Color.White else CoralAlert.copy(alpha = 0.85f),
+                    width = 1.dp,
+                    color = if (isDraggingOverTrash) TextPrimaryDark else CoralAlert.copy(alpha = 0.6f),
                 ),
             modifier =
                 Modifier
@@ -83,7 +87,7 @@ internal fun BoxScope.StudioDragToTrashZone(
                 Icon(
                     imageVector = Icons.Default.DeleteOutline,
                     contentDescription = stringResource(R.string.studio_drop_to_delete_cd),
-                    tint = Color.White,
+                    tint = if (isDraggingOverTrash) TextPrimaryDark else CoralAlert,
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
@@ -97,7 +101,7 @@ internal fun BoxScope.StudioDragToTrashZone(
                         ),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = TextPrimaryDark,
                 )
             }
         }
@@ -108,12 +112,8 @@ internal fun BoxScope.StudioDragToTrashZone(
 internal fun BoxScope.StudioWorkflowHintPill(uiState: StudioUiState) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = Color(0xCC12151E),
-        border =
-            BorderStroke(
-                1.dp,
-                if (uiState.activeTool == ActiveAnnotationTool.TEXT) ShutterAmber else StudioCyan,
-            ),
+        color = SurfaceScrim,
+        border = BorderStroke(1.dp, HairlineBorder),
         modifier =
             Modifier
                 .align(Alignment.TopCenter)
@@ -150,7 +150,7 @@ internal fun BoxScope.StudioWorkflowHintPill(uiState: StudioUiState) {
                         else -> stringResource(R.string.studio_hint_choose_tool)
                     },
                 style = MaterialTheme.typography.labelSmall,
-                color = Color.White,
+                color = TextSecondaryDark,
             )
         }
     }
@@ -173,8 +173,8 @@ internal fun BoxScope.StudioSavedBanner(
     ) {
         Surface(
             shape = RoundedCornerShape(50),
-            color = Color(0xF0112A28),
-            border = BorderStroke(1.5.dp, MintSuccess),
+            color = ObsidianElevated,
+            border = BorderStroke(1.dp, HairlineBorder),
             modifier =
                 Modifier
                     .heightIn(min = 48.dp)
@@ -204,7 +204,7 @@ internal fun BoxScope.StudioSavedBanner(
                             },
                         ),
                     style = MaterialTheme.typography.labelLarge,
-                    color = Color.White,
+                    color = TextPrimaryDark,
                 )
             }
         }

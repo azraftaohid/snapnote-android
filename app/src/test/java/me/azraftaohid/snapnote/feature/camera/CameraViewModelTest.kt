@@ -90,6 +90,115 @@ class CameraViewModelTest {
         )
 
     @Test
+    fun onSelectPostCaptureMode_persistsDirectSelection() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onSelectPostCaptureMode(PostCaptureBehavior.ASK_EVERY_TIME)
+            advanceUntilIdle()
+            assertEquals(PostCaptureBehavior.ASK_EVERY_TIME, viewModel.uiState.value.settings.postCaptureBehavior)
+
+            viewModel.onSelectPostCaptureMode(PostCaptureBehavior.FREEHAND_SKETCH)
+            advanceUntilIdle()
+            assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, viewModel.uiState.value.settings.postCaptureBehavior)
+            assertEquals(
+                listOf(PostCaptureBehavior.ASK_EVERY_TIME, PostCaptureBehavior.FREEHAND_SKETCH),
+                settingsRepository.postCaptureUpdates,
+            )
+            assertNull(viewModel.uiState.value.snackbarEvent)
+        }
+
+    @Test
+    fun onSelectPostCaptureMode_failure_emitsSettingsUpdateFailedSnackbar() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            settingsRepository.failPostCaptureUpdates = true
+
+            viewModel.onSelectPostCaptureMode(PostCaptureBehavior.FREEHAND_SKETCH)
+            advanceUntilIdle()
+
+            assertEquals(CameraSnackbarEvent.SETTINGS_UPDATE_FAILED, viewModel.uiState.value.snackbarEvent)
+            assertEquals(PostCaptureBehavior.INSTANT_TEXT, viewModel.uiState.value.settings.postCaptureBehavior)
+
+            viewModel.onSnackbarHandled()
+            assertNull(viewModel.uiState.value.snackbarEvent)
+        }
+
+    @Test
+    fun onCyclePostCaptureMode_stillCyclesTextSketchAsk() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+
+            viewModel.onCyclePostCaptureMode()
+            advanceUntilIdle()
+            assertEquals(PostCaptureBehavior.FREEHAND_SKETCH, viewModel.uiState.value.settings.postCaptureBehavior)
+            viewModel.onCyclePostCaptureMode()
+            advanceUntilIdle()
+            assertEquals(PostCaptureBehavior.ASK_EVERY_TIME, viewModel.uiState.value.settings.postCaptureBehavior)
+            viewModel.onCyclePostCaptureMode()
+            advanceUntilIdle()
+            assertEquals(PostCaptureBehavior.INSTANT_TEXT, viewModel.uiState.value.settings.postCaptureBehavior)
+        }
+
+    @Test
+    fun latestSnapRenderFile_tracksNewestSnapAndClearsWhenEmpty() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestSnapRenderFile)
+            assertEquals(0, viewModel.uiState.value.savedSnapCount)
+
+            val newest = testSnap(renderFile = "${UUID.randomUUID()}.jpg", createdAtMillis = 2_000L)
+            val older = testSnap(renderFile = "${UUID.randomUUID()}.jpg", createdAtMillis = 1_000L)
+            // Repository contract: ordered createdAtMillis DESC.
+            snapRepository.emitSnaps(listOf(newest, older))
+            advanceUntilIdle()
+
+            assertEquals(2, viewModel.uiState.value.savedSnapCount)
+            assertEquals(fileStore.resolveSnapFile(newest.renderFile), viewModel.uiState.value.latestSnapRenderFile)
+
+            // A re-save writes a new UUID render file; the thumbnail model must follow it so Coil's cache busts.
+            val resaved = newest.copy(renderFile = "${UUID.randomUUID()}.jpg")
+            snapRepository.emitSnaps(listOf(resaved, older))
+            advanceUntilIdle()
+            assertEquals(fileStore.resolveSnapFile(resaved.renderFile), viewModel.uiState.value.latestSnapRenderFile)
+
+            snapRepository.emitSnaps(emptyList())
+            advanceUntilIdle()
+            assertNull(viewModel.uiState.value.latestSnapRenderFile)
+            assertEquals(0, viewModel.uiState.value.savedSnapCount)
+        }
+
+    @Test
+    fun latestSnapRenderFile_isNullForInvalidRelativeName() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            snapRepository.emitSnaps(listOf(testSnap(renderFile = "../escape.jpg", createdAtMillis = 1L)))
+            advanceUntilIdle()
+
+            assertNull(viewModel.uiState.value.latestSnapRenderFile)
+            assertEquals(1, viewModel.uiState.value.savedSnapCount)
+        }
+
+    private fun testSnap(
+        renderFile: String,
+        createdAtMillis: Long,
+    ): Snap =
+        Snap(
+            id = UUID.randomUUID().toString(),
+            baseFile = "${UUID.randomUUID()}.jpg",
+            renderFile = renderFile,
+            createdAtMillis = createdAtMillis,
+            updatedAtMillis = createdAtMillis,
+            width = 100,
+            height = 100,
+            caption = "",
+        )
+
+    @Test
     fun bindFailure_transitionsToError_andRetryRecoversToBound() =
         runTest(testDispatcher) {
             val viewModel = createViewModel()
@@ -516,8 +625,12 @@ private class FakeBoundedBitmapDecoder : BoundedBitmapDecoder {
 private class FakeCameraSettingsRepository : SettingsRepository {
     private val _settings = MutableStateFlow(SnapNoteSettings())
     override val settings: Flow<SnapNoteSettings> = _settings.asStateFlow()
+    var failPostCaptureUpdates = false
+    val postCaptureUpdates = mutableListOf<PostCaptureBehavior>()
 
     override suspend fun updatePostCaptureBehavior(behavior: PostCaptureBehavior): AppResult<Unit> {
+        postCaptureUpdates += behavior
+        if (failPostCaptureUpdates) return AppResult.Error(IOException("disk full"))
         _settings.update { it.copy(postCaptureBehavior = behavior) }
         return AppResult.Success(Unit)
     }
@@ -564,6 +677,10 @@ private class FakeCameraSettingsRepository : SettingsRepository {
 private class FakeCameraSnapRepository : SnapRepository {
     private val _snaps = MutableStateFlow<List<Snap>>(emptyList())
     override val snaps: Flow<List<Snap>> = _snaps.asStateFlow()
+
+    fun emitSnaps(snaps: List<Snap>) {
+        _snaps.value = snaps
+    }
 
     override suspend fun getSnap(snapId: String): AppResult<Snap?> = AppResult.Success(null)
 

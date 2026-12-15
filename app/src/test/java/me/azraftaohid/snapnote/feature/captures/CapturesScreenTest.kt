@@ -13,6 +13,7 @@ import android.os.Looper
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
@@ -23,6 +24,8 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -68,7 +71,9 @@ import javax.inject.Inject
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], application = HiltTestApplication::class)
+// 360dp is the narrowest standard phone width and the 2-column grid target from SCREEN_SPECS §3.3
+// (each Adaptive(156.dp) cell is ~158dp wide here), so both seeded cards and their footer actions fit on screen.
+@Config(sdk = [35], qualifiers = "w360dp-h740dp", application = HiltTestApplication::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class CapturesScreenTest {
     @get:Rule(order = 0)
@@ -212,6 +217,15 @@ class CapturesScreenTest {
     fun captures_emptyAndPopulated_displayPluralsTargetsAndTalkBackSemantics() {
         // Empty state: plurals subtitle + 48dp empty CTA + 48dp back button
         openCapturesFromCamera()
+        // The first Room emission lands on the IO dispatcher (not tracked by waitForIdle); until then the
+        // loading spinner is shown instead of the empty state.
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("recent_captures_empty_camera_button").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
         composeTestRule.onNodeWithText("NO SAVED PHOTOS").assertIsDisplayed()
         composeTestRule
             .onNodeWithTag("recent_captures_back_button")
@@ -258,6 +272,22 @@ class CapturesScreenTest {
                 .assertContentDescriptionEquals("Delete photo")
                 .assertTouchSizeAtLeast(48.dp)
         }
+    }
+
+    // A9: annotated and plain snaps sit in the same 2-column row; the summary slot is always reserved.
+    @Test
+    fun gridCards_annotatedAndPlainSnapsInSameRow_haveEqualHeight() {
+        val annotated = seedSnap(caption = "Annotated Card", textCount = 1, strokeCount = 1)
+        val plain = seedSnap(caption = "Plain Card", textCount = 0, strokeCount = 0)
+        openCapturesFromCamera()
+        waitForSnapCard(annotated.id)
+        waitForSnapCard(plain.id)
+        composeTestRule.onNodeWithText("1 text • 1 sketch").assertIsDisplayed()
+
+        val annotatedBounds = composeTestRule.onNodeWithTag("saved_snap_card_${annotated.id}").fetchSemanticsNode().boundsInRoot
+        val plainBounds = composeTestRule.onNodeWithTag("saved_snap_card_${plain.id}").fetchSemanticsNode().boundsInRoot
+        assertEquals("Cards should share one grid row", annotatedBounds.top, plainBounds.top, 0.5f)
+        assertEquals("Annotated and plain grid cards must be equally tall", annotatedBounds.height, plainBounds.height, 0.5f)
     }
 
     @Test
@@ -408,6 +438,143 @@ class CapturesScreenTest {
         assertTrue("Undone snap must remain in repository", toDelete.id in remainingIds)
         assertTrue(shareFailTarget.id in remainingIds)
     }
+
+    @Test
+    fun filterPills_switchBetweenAllTextAndSketch_keepTotalCountAndMeet48dpRadioTargets() {
+        val textOnly = seedSnap(caption = "Text Only", textCount = 1, strokeCount = 0)
+        val sketchOnly = seedSnap(caption = "Sketch Only", textCount = 0, strokeCount = 1)
+        openCapturesFromCamera()
+        waitForSnapCard(textOnly.id)
+        waitForSnapCard(sketchOnly.id)
+
+        listOf("captures_filter_all", "captures_filter_text", "captures_filter_sketch").forEach { tag ->
+            composeTestRule
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertTouchSizeAtLeast(48.dp)
+        }
+        composeTestRule.onNodeWithTag("captures_filter_all").assertIsSelected()
+
+        composeTestRule.onNodeWithTag("captures_filter_text").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("captures_filter_text").assertIsSelected()
+        composeTestRule.onNodeWithTag("captures_filter_all").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("saved_snap_card_${sketchOnly.id}").assertDoesNotExist()
+        // Header count reflects every saved snap, not just the filtered subset.
+        composeTestRule.onNodeWithText("2 SAVED PHOTOS").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("captures_filter_sketch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("captures_filter_sketch").assertIsSelected()
+        composeTestRule.onNodeWithTag("saved_snap_card_${sketchOnly.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("2 SAVED PHOTOS").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("captures_filter_all").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("saved_snap_card_${sketchOnly.id}").assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyFilter_showsNoMatchingSnaps_andShowAllResetsToAll() {
+        val textOnly = seedSnap(caption = "Only Text", textCount = 2, strokeCount = 0)
+        openCapturesFromCamera()
+        waitForSnapCard(textOnly.id)
+
+        composeTestRule.onNodeWithTag("captures_filter_sketch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertDoesNotExist()
+        composeTestRule.onNodeWithText("No matching snaps").assertIsDisplayed()
+        composeTestRule.onNodeWithText("1 SAVED PHOTO").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("captures_filter_reset_button")
+            .assertIsDisplayed()
+            .assertTouchSizeAtLeast(48.dp)
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("captures_filter_all").assertIsSelected()
+        composeTestRule.onNodeWithTag("captures_filter_reset_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertIsDisplayed()
+    }
+
+    @Test
+    fun viewModeToggle_switchesBetweenTwoColumnGridAndStackedList() {
+        val first = seedSnap(caption = "First Grid Card")
+        val second = seedSnap(caption = "Second Grid Card")
+        openCapturesFromCamera()
+        waitForSnapCard(first.id)
+        waitForSnapCard(second.id)
+
+        // Default GRID: two cards share a row at 360dp.
+        composeTestRule
+            .onNodeWithTag("captures_view_mode_toggle")
+            .assertContentDescriptionEquals("Switch to list view")
+            .assertTouchSizeAtLeast(48.dp)
+        val gridFirst = cardBounds(first.id)
+        val gridSecond = cardBounds(second.id)
+        assertEquals(gridFirst.top, gridSecond.top, 0.5f)
+        assertTrue("Grid cards must sit side by side", gridFirst.right <= gridSecond.left || gridSecond.right <= gridFirst.left)
+        // Footer actions stay inside the narrow grid card (no clipping at ~158dp cells).
+        listOf(first.id, second.id).forEach { id ->
+            val card = cardBounds(id)
+            listOf("share_snap_card_$id", "delete_snap_card_$id").forEach { tag ->
+                val action = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                assertTrue("$tag clipped horizontally", action.left >= card.left - 0.5f && action.right <= card.right + 0.5f)
+                assertTrue("$tag clipped vertically", action.top >= card.top - 0.5f && action.bottom <= card.bottom + 0.5f)
+            }
+        }
+
+        // LIST: cards stack vertically, full row width.
+        composeTestRule.onNodeWithTag("captures_view_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("captures_view_mode_toggle")
+            .assertContentDescriptionEquals("Switch to grid view")
+        composeTestRule.onNodeWithTag("recent_captures_list").assertIsDisplayed()
+        val listFirst = cardBounds(first.id)
+        val listSecond = cardBounds(second.id)
+        assertEquals(listFirst.left, listSecond.left, 0.5f)
+        assertTrue("List cards must stack", listFirst.bottom <= listSecond.top || listSecond.bottom <= listFirst.top)
+        composeTestRule.onNodeWithTag("share_snap_card_${first.id}").assertTouchSizeAtLeast(48.dp)
+
+        // And back to GRID.
+        composeTestRule.onNodeWithTag("captures_view_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(cardBounds(first.id).top, cardBounds(second.id).top, 0.5f)
+    }
+
+    @Test
+    fun filterAndViewMode_surviveRecreate() {
+        val textOnly = seedSnap(caption = "Recreate Text", textCount = 1, strokeCount = 0)
+        val sketchOnly = seedSnap(caption = "Recreate Sketch", textCount = 0, strokeCount = 1)
+        openCapturesFromCamera()
+        waitForSnapCard(textOnly.id)
+
+        composeTestRule.onNodeWithTag("captures_filter_sketch").performClick()
+        composeTestRule.onNodeWithTag("captures_view_mode_toggle").performClick()
+        composeTestRule.waitForIdle()
+
+        composeTestRule.activityRule.scenario.recreate()
+        waitForSnapCard(sketchOnly.id)
+
+        composeTestRule.onNodeWithTag("captures_filter_sketch").assertIsSelected()
+        composeTestRule.onNodeWithTag("captures_filter_all").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("saved_snap_card_${textOnly.id}").assertDoesNotExist()
+        composeTestRule
+            .onNodeWithTag("captures_view_mode_toggle")
+            .assertContentDescriptionEquals("Switch to grid view")
+        composeTestRule.onNodeWithText("2 SAVED PHOTOS").assertIsDisplayed()
+    }
+
+    private fun cardBounds(snapId: String): Rect =
+        composeTestRule
+            .onNodeWithTag("saved_snap_card_$snapId")
+            .fetchSemanticsNode()
+            .boundsInRoot
 
     private fun clearFileProviderCache() {
         val field = FileProvider::class.java.getDeclaredField("sCache")

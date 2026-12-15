@@ -57,7 +57,9 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
 import me.azraftaohid.snapnote.core.model.TextOverlayItem
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderSpec
 import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
@@ -210,7 +212,7 @@ internal fun BoxScope.StudioTextOverlayLayer(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF140B00),
+                                    tint = OnShutterAmber,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
@@ -218,7 +220,7 @@ internal fun BoxScope.StudioTextOverlayLayer(
                                     text = stringResource(R.string.done_editing_text),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF140B00),
+                                    color = OnShutterAmber,
                                 )
                             }
                         }
@@ -239,7 +241,7 @@ internal fun BoxScope.StudioTextOverlayLayer(
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xCC1E222D),
+                                color = SurfaceScrim,
                                 modifier = Modifier.requiredSize(30.dp),
                             ) {
                                 Box(contentAlignment = Alignment.Center) {

@@ -8,20 +8,13 @@ import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 
+/** Short label for the camera's thumb-zone post-capture mode rail (`Text` / `Sketch` / `Ask`). */
 @StringRes
-fun PostCaptureBehavior.titleRes(): Int =
+fun PostCaptureBehavior.cameraModeLabelRes(): Int =
     when (this) {
-        PostCaptureBehavior.INSTANT_TEXT -> R.string.post_capture_instant_text_title
-        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.post_capture_freehand_sketch_title
-        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.post_capture_ask_every_time_title
-    }
-
-@StringRes
-fun PostCaptureBehavior.shortBadgeRes(): Int =
-    when (this) {
-        PostCaptureBehavior.INSTANT_TEXT -> R.string.post_capture_instant_text_badge
-        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.post_capture_freehand_sketch_badge
-        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.post_capture_ask_every_time_badge
+        PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_mode_text
+        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_mode_sketch
+        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_mode_ask
     }
 
 @StringRes
@@ -41,6 +34,16 @@ fun TextBgStyle.labelRes(): Int =
         TextBgStyle.TECHNICAL_STAMP -> R.string.text_bg_style_technical_stamp
     }
 
+/** Short label for Studio's compact text-style dock (SCREEN_SPECS §2.3); Settings keeps [labelRes]. */
+@StringRes
+fun TextBgStyle.dockLabelRes(): Int =
+    when (this) {
+        TextBgStyle.TRANSLUCENT_PILL -> R.string.studio_dock_text_bg_glass
+        TextBgStyle.SOLID_BANNER -> R.string.studio_dock_text_bg_solid
+        TextBgStyle.OUTLINE_SHADOW -> R.string.studio_dock_text_bg_shadow
+        TextBgStyle.TECHNICAL_STAMP -> R.string.studio_dock_text_bg_stamp
+    }
+
 @StringRes
 fun TextFontOption.labelRes(): Int =
     when (this) {
@@ -57,6 +60,16 @@ fun BrushType.labelRes(): Int =
         BrushType.HIGHLIGHTER -> R.string.brush_type_highlighter
         BrushType.ARROW_CALLOUT -> R.string.brush_type_arrow_callout
         BrushType.NEON_GLOW -> R.string.brush_type_neon_glow
+    }
+
+/** Short label for Studio's compact brush dock (SCREEN_SPECS §2.3); Settings keeps [labelRes]. */
+@StringRes
+fun BrushType.dockLabelRes(): Int =
+    when (this) {
+        BrushType.INK_PEN -> R.string.studio_dock_brush_pen
+        BrushType.HIGHLIGHTER -> R.string.studio_dock_brush_marker
+        BrushType.ARROW_CALLOUT -> R.string.studio_dock_brush_arrow
+        BrushType.NEON_GLOW -> R.string.studio_dock_brush_glow
     }
 
 @StringRes

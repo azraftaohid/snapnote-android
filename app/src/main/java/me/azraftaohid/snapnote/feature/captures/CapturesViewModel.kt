@@ -1,5 +1,6 @@
 package me.azraftaohid.snapnote.feature.captures
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -36,6 +37,7 @@ class CapturesViewModel
         private val timestampFormatter: TimestampFormatter,
         @param:IoDispatcher private val ioDispatcher: CoroutineDispatcher,
         @param:ApplicationScope private val appScope: CoroutineScope,
+        private val savedStateHandle: SavedStateHandle,
     ) : ViewModel() {
         private sealed interface DeleteCommand {
             data class RequestDelete(
@@ -56,7 +58,13 @@ class CapturesViewModel
         private val deleteTriggerCounter = AtomicLong(0L)
         private var openSnapJob: Job? = null
 
-        private val _uiState = MutableStateFlow(CapturesUiState())
+        private val _uiState =
+            MutableStateFlow(
+                CapturesUiState(
+                    selectedFilter = restoreEnum(KEY_SELECTED_FILTER, CapturesFilter.ALL),
+                    viewMode = restoreEnum(KEY_VIEW_MODE, CapturesViewMode.GRID),
+                ),
+            )
         val uiState: StateFlow<CapturesUiState> = _uiState.asStateFlow()
 
         init {
@@ -277,6 +285,29 @@ class CapturesViewModel
             deleteCommands.trySend(DeleteCommand.CommitDelete(targetId))
         }
 
+        fun onSelectFilter(filter: CapturesFilter) {
+            savedStateHandle[KEY_SELECTED_FILTER] = filter.name
+            _uiState.update { it.copy(selectedFilter = filter) }
+        }
+
+        fun onToggleViewMode() {
+            val next =
+                when (_uiState.value.viewMode) {
+                    CapturesViewMode.GRID -> CapturesViewMode.LIST
+                    CapturesViewMode.LIST -> CapturesViewMode.GRID
+                }
+            savedStateHandle[KEY_VIEW_MODE] = next.name
+            _uiState.update { it.copy(viewMode = next) }
+        }
+
+        private inline fun <reified T : Enum<T>> restoreEnum(
+            key: String,
+            default: T,
+        ): T {
+            val name = savedStateHandle.get<String>(key) ?: return default
+            return enumValues<T>().firstOrNull { it.name == name } ?: default
+        }
+
         fun onSnackbarHandled() {
             _uiState.update { it.copy(snackbarEvent = null) }
         }
@@ -285,5 +316,10 @@ class CapturesViewModel
             onCommitDelete()
             deleteCommands.close()
             super.onCleared()
+        }
+
+        private companion object {
+            const val KEY_SELECTED_FILTER = "captures_selected_filter"
+            const val KEY_VIEW_MODE = "captures_view_mode"
         }
     }

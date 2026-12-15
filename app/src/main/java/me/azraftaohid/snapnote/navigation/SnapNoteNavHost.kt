@@ -1,5 +1,6 @@
 package me.azraftaohid.snapnote.navigation
 
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,11 +33,13 @@ fun SnapNoteNavHost(
     backStack: NavBackStack<NavKey> = rememberNavBackStack(CameraKey),
 ) {
     val recentCapturesListState = rememberLazyListState()
+    val recentCapturesGridState = rememberLazyGridState()
     var pendingGalleryScrollToTop by rememberSaveable { mutableStateOf(false) }
     val currentTop = backStack.lastOrNull()
 
     LaunchedEffect(currentTop, pendingGalleryScrollToTop) {
         if (currentTop is CapturesKey && pendingGalleryScrollToTop) {
+            recentCapturesGridState.scrollToItem(0, 0)
             recentCapturesListState.scrollToItem(0, 0)
             pendingGalleryScrollToTop = false
         }
@@ -88,6 +91,7 @@ fun SnapNoteNavHost(
                 entry<CapturesKey> {
                     CapturesRoute(
                         listState = recentCapturesListState,
+                        gridState = recentCapturesGridState,
                         shareIntentFactory = shareIntentFactory,
                         onNavigateBack = popTopEntry,
                         onOpenStudio = { draftId, snapId ->

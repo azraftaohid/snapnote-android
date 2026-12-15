@@ -7,31 +7,29 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.FlashAuto
 import androidx.compose.material.icons.filled.FlashOff
 import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.TouchApp
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,21 +38,23 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.designsystem.hudLabelRes
 import me.azraftaohid.snapnote.core.designsystem.labelRes
-import me.azraftaohid.snapnote.core.designsystem.shortBadgeRes
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
-import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 
 @Composable
 internal fun CameraTopHudBar(
@@ -62,23 +62,67 @@ internal fun CameraTopHudBar(
     showFlashStatusPill: Boolean,
     showAspectStatusPill: Boolean,
     compactVertical: Boolean,
-    onCyclePostCaptureMode: () -> Unit,
+    onImportPhoto: () -> Unit,
     onCycleAspectRatio: () -> Unit,
     onCycleFlashMode: () -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
     hudContentRotation: Float = 0f,
 ) {
-    val settings = uiState.settings
-    val selectedRatio = settings.cameraAspectRatio
+    val selectedRatio = uiState.settings.cameraAspectRatio
 
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        CameraTopHudContent(
+            uiState = uiState,
+            selectedRatio = selectedRatio,
+            showFlashStatusPill = showFlashStatusPill,
+            showAspectStatusPill = showAspectStatusPill,
+            compactVertical = compactVertical,
+            compactImport = maxWidth < CompactImportBreakpoint,
+            hudContentRotation = hudContentRotation,
+            onImportPhoto = onImportPhoto,
+            onCycleAspectRatio = onCycleAspectRatio,
+            onCycleFlashMode = onCycleFlashMode,
+            onOpenSettings = onOpenSettings,
+        )
+    }
+}
+
+/**
+ * True when [degrees] is nearer a quarter turn (±90°) than upright or upside-down. The HUD rotation is animated and
+ * accumulates past ±180° (e.g. settles at 270° instead of -90°), so it is normalized rather than compared exactly.
+ */
+internal fun isNearQuarterTurn(degrees: Float): Boolean {
+    val normalized = ((degrees % 360f) + 360f) % 360f
+    return normalized in 45f..135f || normalized in 225f..315f
+}
+
+/** Below this viewport width the Import pill collapses to a 48dp frosted icon circle so the HUD never crowds. */
+internal val CompactImportBreakpoint = 360.dp
+
+@Composable
+private fun CameraTopHudContent(
+    uiState: CameraUiState,
+    selectedRatio: CameraAspectRatio,
+    showFlashStatusPill: Boolean,
+    showAspectStatusPill: Boolean,
+    compactVertical: Boolean,
+    compactImport: Boolean,
+    hudContentRotation: Float,
+    onImportPhoto: () -> Unit,
+    onCycleAspectRatio: () -> Unit,
+    onCycleFlashMode: () -> Unit,
+    onOpenSettings: () -> Unit,
+) {
     Column(
         modifier =
-            modifier
+            Modifier
                 .fillMaxWidth()
                 .windowInsetsPadding(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
+                        // Clears a landscape side 3-button nav bar so Import/Settings never sit beneath it.
+                        .union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 ).padding(horizontal = 16.dp, vertical = if (compactVertical) 6.dp else 12.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -91,44 +135,24 @@ internal fun CameraTopHudBar(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(50),
-                color = ObsidianSurface.copy(alpha = 0.88f),
-                border = BorderStroke(1.5.dp, ShutterAmber),
-                modifier =
-                    Modifier
-                        .widthIn(min = 138.dp)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(50))
-                        .clickable(role = Role.Button, onClick = onCyclePostCaptureMode)
-                        .testTag("post_capture_mode_pill"),
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector =
-                            when (settings.postCaptureBehavior) {
-                                PostCaptureBehavior.INSTANT_TEXT -> Icons.Default.TextFields
-                                PostCaptureBehavior.FREEHAND_SKETCH -> Icons.Default.Brush
-                                PostCaptureBehavior.ASK_EVERY_TIME -> Icons.Default.TouchApp
-                            },
-                        contentDescription = null,
-                        tint = ShutterAmber,
-                        modifier = Modifier.size(17.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = stringResource(settings.postCaptureBehavior.shortBadgeRes()),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontSize = 11.sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                    )
-                }
+            // Under a quarter turn the pill's icon would rotate while its horizontal label stays upright, so fall
+            // back to the icon-only circle, whose content rotates coherently as a unit.
+            if (compactImport || isNearQuarterTurn(hudContentRotation)) {
+                HudCircleIconButton(
+                    icon = Icons.Default.PhotoLibrary,
+                    contentDescription = stringResource(R.string.import_from_gallery),
+                    active = false,
+                    enabled = !uiState.isBusy,
+                    testTag = "import_photo_button",
+                    contentRotationDegrees = hudContentRotation,
+                    onClick = onImportPhoto,
+                )
+            } else {
+                ImportPillButton(
+                    enabled = !uiState.isBusy,
+                    contentRotationDegrees = hudContentRotation,
+                    onClick = onImportPhoto,
+                )
             }
 
             Row(
@@ -143,7 +167,7 @@ internal fun CameraTopHudBar(
                 HudAspectRatioButton(
                     label = stringResource(selectedRatio.hudLabelRes()),
                     contentDescription = aspectCd,
-                    highlightBorder = selectedRatio != CameraAspectRatio.RATIO_4_3,
+                    highlightLabel = selectedRatio != CameraAspectRatio.RATIO_4_3,
                     testTag = "toggle_aspect_ratio_button",
                     contentRotationDegrees = hudContentRotation,
                     onClick = onCycleAspectRatio,
@@ -195,16 +219,8 @@ internal fun CameraTopHudBar(
             val effectiveFlashMode = uiState.effectiveFlashMode
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ObsidianSurface.copy(alpha = 0.9f),
-                border =
-                    BorderStroke(
-                        1.dp,
-                        if (effectiveFlashMode != CameraFlashMode.OFF) {
-                            ShutterAmber.copy(alpha = 0.7f)
-                        } else {
-                            Color.White.copy(alpha = 0.2f)
-                        },
-                    ),
+                color = SurfaceScrim,
+                border = BorderStroke(1.dp, HairlineBorder),
                 modifier =
                     Modifier
                         .padding(top = 6.dp)
@@ -223,7 +239,7 @@ internal fun CameraTopHudBar(
                         if (effectiveFlashMode != CameraFlashMode.OFF) {
                             ShutterAmber
                         } else {
-                            Color.White.copy(alpha = 0.85f)
+                            TextPrimaryDark
                         },
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
@@ -237,8 +253,8 @@ internal fun CameraTopHudBar(
         ) {
             Surface(
                 shape = RoundedCornerShape(50),
-                color = ObsidianSurface.copy(alpha = 0.9f),
-                border = BorderStroke(1.dp, ShutterAmber.copy(alpha = 0.7f)),
+                color = SurfaceScrim,
+                border = BorderStroke(1.dp, HairlineBorder),
                 modifier =
                     Modifier
                         .padding(top = 6.dp)
@@ -252,10 +268,62 @@ internal fun CameraTopHudBar(
                         ),
                     style = MaterialTheme.typography.labelSmall,
                     fontWeight = FontWeight.Bold,
-                    color = ShutterAmber,
+                    color = if (selectedRatio != CameraAspectRatio.RATIO_4_3) ShutterAmber else TextPrimaryDark,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun ImportPillButton(
+    enabled: Boolean,
+    contentRotationDegrees: Float,
+    onClick: () -> Unit,
+) {
+    val importCd = stringResource(R.string.import_from_gallery)
+    val contentAlpha = if (enabled) 1f else 0.38f
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = SurfaceScrim,
+        border = BorderStroke(1.dp, HairlineBorder),
+        modifier =
+            Modifier
+                .heightIn(min = HudTouchTarget)
+                .widthIn(min = HudTouchTarget)
+                .clip(RoundedCornerShape(50))
+                .semantics { contentDescription = importCd }
+                .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+                .testTag("import_photo_button"),
+    ) {
+        Row(
+            modifier =
+                Modifier
+                    .heightIn(min = HudTouchTarget)
+                    .padding(start = 14.dp, end = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = Icons.Default.PhotoLibrary,
+                contentDescription = null,
+                tint = TextPrimaryDark.copy(alpha = contentAlpha),
+                modifier =
+                    Modifier
+                        .size(18.dp)
+                        .graphicsLayer { rotationZ = contentRotationDegrees }
+                        .semantics { hudContentRotation = contentRotationDegrees },
+            )
+            Text(
+                text = stringResource(R.string.camera_action_import),
+                style = MaterialTheme.typography.labelLarge,
+                color = TextPrimaryDark.copy(alpha = contentAlpha),
+                maxLines = 1,
+                softWrap = false,
+                // The pill's contentDescription already announces the action; avoid a duplicate readout.
+                modifier = Modifier.clearAndSetSemantics {},
+            )
         }
     }
 }

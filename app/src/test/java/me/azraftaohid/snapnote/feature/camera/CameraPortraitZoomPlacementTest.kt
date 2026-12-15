@@ -152,8 +152,8 @@ class CameraPortraitZoomPlacementTest {
 
         val lowerControlTags =
             buildList {
+                add("post_capture_mode_rail")
                 add("capture_shutter_button")
-                add("import_photo_button")
                 add("switch_camera_lens_button")
                 add("open_recent_snaps_button")
                 if (showWorkflowHints) {
@@ -172,6 +172,18 @@ class CameraPortraitZoomPlacementTest {
                 pillBounds.bottom <= controlBounds.top - 1f,
             )
         }
+
+        // Import now lives in the top HUD: it must sit fully above the floating zoom pill.
+        val importBounds =
+            composeTestRule
+                .onNodeWithTag("import_photo_button")
+                .assertIsDisplayed()
+                .fetchSemanticsNode()
+                .boundsInRoot
+        assertTrue(
+            "[$ratio hints=$showWorkflowHints] import bottom (${importBounds.bottom}) overlaps pill top (${pillBounds.top})",
+            importBounds.bottom <= pillBounds.top - 1f,
+        )
 
         composeTestRule
             .onNodeWithTag("zoom_option_1_0x")
