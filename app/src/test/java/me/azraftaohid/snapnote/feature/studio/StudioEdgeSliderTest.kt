@@ -3,20 +3,36 @@ package me.azraftaohid.snapnote.feature.studio
 import android.graphics.Bitmap
 import android.graphics.Color
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dagger.hilt.android.testing.HiltAndroidRule
@@ -33,6 +49,7 @@ import me.azraftaohid.snapnote.core.rendering.AnnotationRenderer
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -42,6 +59,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -194,6 +212,92 @@ class StudioEdgeSliderTest {
         assertEquals(0.5f, valueFraction(12f, range), 0.001f)
     }
 
+    // D3: while saving, the edge slider exposes disabled semantics, drops SetProgress, and ignores drags.
+    @Test
+    fun edgeSlider_whileSaving_isDisabled_andIgnoresDragsAndProgress() {
+        val state = setStudioContent(baseState(ActiveAnnotationTool.TEXT).copy(isSaving = true))
+
+        composeTestRule
+            .onNodeWithTag("editor_text_size_slider")
+            .assertIsDisplayed()
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+            .performTouchInput { swipeUp() }
+        composeTestRule.waitForIdle()
+
+        assertTrue("Disabled slider must not change text size: $textSizeChanges", textSizeChanges.isEmpty())
+        assertEquals(0, textSizeFinishedCount)
+        assertEquals(24f, state.value.pendingTextSizeSp)
+        assertRange("editor_text_size_slider", 24f, AnnotationRenderSpec.TEXT_MIN_FONT_SIZE_SP)
+
+        state.value = state.value.copy(activeTool = ActiveAnnotationTool.SKETCH)
+        composeTestRule.waitForIdle()
+        composeTestRule
+            .onNodeWithTag("editor_brush_width_slider")
+            .assertIsNotEnabled()
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.SetProgress))
+            .performTouchInput { swipeUp() }
+        composeTestRule.waitForIdle()
+
+        assertTrue("Disabled slider must not change brush width: $brushWidthChanges", brushWidthChanges.isEmpty())
+        assertEquals(6f, state.value.brushWidthDp)
+        assertEquals("Disabled slider drag must not leak into the sketch surface", 0, sketchStrokeCount)
+    }
+
+    // D3: on an ultra-short stage (< 112dp, e.g. IME open in landscape) the slider shrinks to the stage instead of
+    // overflowing above/below it, even though edgeSliderHeightFor() floors at 112dp.
+    @Test
+    fun edgeSlider_inUltraShortStage_staysWithinStageBounds() {
+        val stageHeight = 96.dp
+        assertTrue(
+            "Precondition: requested slider height must exceed the stage",
+            edgeSliderHeightFor(stageHeight) > stageHeight,
+        )
+        listOf(ActiveAnnotationTool.TEXT, ActiveAnnotationTool.SKETCH).forEach { tool ->
+            setShortStage(baseState(tool), stageHeight)
+            val sliderTag = if (tool == ActiveAnnotationTool.TEXT) "editor_text_size_slider" else "editor_brush_width_slider"
+
+            val stage = composeTestRule.onNodeWithTag("captured_frame_canvas").fetchSemanticsNode().boundsInRoot
+            val slider =
+                composeTestRule
+                    .onNodeWithTag(sliderTag)
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+                    .boundsInRoot
+            assertTrue("[$tool] slider top ${slider.top} above stage top ${stage.top}", slider.top >= stage.top - 0.5f)
+            assertTrue(
+                "[$tool] slider bottom ${slider.bottom} below stage bottom ${stage.bottom}",
+                slider.bottom <= stage.bottom + 0.5f,
+            )
+            assertTrue("[$tool] slider left ${slider.left} outside stage", slider.left >= stage.left - 0.5f)
+            assertTrue("[$tool] slider collapsed to zero height", slider.height > 0f)
+        }
+    }
+
+    // D3 / A4: at large font scales the live value badge grows instead of clipping its text.
+    @Test
+    fun edgeSliderReadout_atLargeFontScale_isNotClipped() {
+        val maxWidth = AnnotationRenderSpec.BRUSH_MAX_WIDTH_DP
+        val readout = "${maxWidth.roundToInt()}dp"
+        listOf(1.3f, 1.5f, 2f).forEach { scale ->
+            setStudioContent(baseState(ActiveAnnotationTool.SKETCH).copy(brushWidthDp = maxWidth), fontScale = scale)
+
+            val node = composeTestRule.onNodeWithText(readout, useUnmergedTree = true).assertIsDisplayed()
+            val box = node.fetchSemanticsNode().boundsInRoot
+            val layout = node.textLayout()
+            val lineWidth = layout.multiParagraph.getLineWidth(0)
+            assertEquals("[fontScale=$scale] readout wrapped", 1, layout.lineCount)
+            assertTrue(
+                "[fontScale=$scale] readout clipped horizontally ($lineWidth > ${box.width})",
+                lineWidth <= box.width + 0.5f,
+            )
+            assertTrue(
+                "[fontScale=$scale] readout clipped vertically (${layout.multiParagraph.height} > ${box.height})",
+                layout.multiParagraph.height <= box.height + 0.5f,
+            )
+        }
+    }
+
     private fun baseState(tool: ActiveAnnotationTool): StudioUiState =
         StudioUiState(
             draftId = "edge-slider-draft",
@@ -204,11 +308,18 @@ class StudioEdgeSliderTest {
             brushWidthDp = 6f,
         )
 
-    private fun setStudioContent(initial: StudioUiState): MutableState<StudioUiState> {
+    private fun setStudioContent(
+        initial: StudioUiState,
+        fontScale: Float = 1f,
+    ): MutableState<StudioUiState> {
         val state = mutableStateOf(initial)
         composeTestRule.activityRule.scenario.onActivity { activity ->
             activity.setContent {
-                CompositionLocalProvider(LocalFontProvider provides fontProvider) {
+                val baseDensity = LocalDensity.current
+                CompositionLocalProvider(
+                    LocalDensity provides Density(baseDensity.density, fontScale),
+                    LocalFontProvider provides fontProvider,
+                ) {
                     SnapNoteTheme {
                         StudioScreen(
                             uiState = state.value,
@@ -259,6 +370,56 @@ class StudioEdgeSliderTest {
         }
         composeTestRule.waitForIdle()
         return state
+    }
+
+    private fun setShortStage(
+        uiState: StudioUiState,
+        stageHeight: Dp,
+    ) {
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                CompositionLocalProvider(LocalFontProvider provides fontProvider) {
+                    SnapNoteTheme {
+                        Box(modifier = Modifier.fillMaxWidth().height(stageHeight)) {
+                            StudioCanvasStage(
+                                uiState = uiState,
+                                annotationRenderer = annotationRenderer,
+                                fontProvider = fontProvider,
+                                focusRequester = remember { FocusRequester() },
+                                snackbarHostState = remember { SnackbarHostState() },
+                                liveDragPoints = remember { mutableStateListOf() },
+                                onAddNewTextAt = { _, _ -> },
+                                onFocusTextOverlay = {},
+                                onUpdateActiveText = {},
+                                onFinishTextEditing = {},
+                                onDeleteTextOverlay = {},
+                                onBeginTextTransform = {},
+                                onMoveTextOverlay = { _, _, _ -> },
+                                onScaleTextOverlay = { _, _ -> },
+                                onUpdateTextDragState = { _, _ -> },
+                                onCompleteTextDrag = {},
+                                onCancelTextDrag = {},
+                                onAddSketchStroke = { _, _, _ -> },
+                                onChangeTextSize = {},
+                                onTextSizeChangeFinished = {},
+                                onChangeBrushWidth = {},
+                                onDismissSavedBanner = {},
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    private fun SemanticsNodeInteraction.textLayout(): TextLayoutResult {
+        val results = mutableListOf<TextLayoutResult>()
+        val action = fetchSemanticsNode().config.getOrNull(SemanticsActions.GetTextLayoutResult)
+        assertNotNull("Readout exposes no text layout", action)
+        action!!.action?.invoke(results)
+        return results.single()
     }
 
     private fun assertRange(
