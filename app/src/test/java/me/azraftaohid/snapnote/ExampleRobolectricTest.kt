@@ -350,6 +350,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    // Two-column phone width (SCREEN_SPECS §3.3): at the 320x470dp default the grid is a single column of
+    // tall photo cards, so the second card / footer actions would sit below the fold.
+    @Config(qualifiers = "w360dp-h740dp")
     fun recentCaptures_swipeDownAtTop_neverDismissesGallery() {
         val first = seedSnap("First Studio Shot")
         val second = seedSnap("Second Studio Shot")
@@ -408,6 +411,9 @@ class ExampleRobolectricTest {
     }
 
     @Test
+    // Two-column phone width (SCREEN_SPECS §3.3): at the 320x470dp default the grid is a single column of
+    // tall photo cards, so the second card / footer actions would sit below the fold.
+    @Config(qualifiers = "w360dp-h740dp")
     fun recentCaptures_undoDelete_and_emptyStateBackToCamera_workReliably() {
         val snap = seedSnap("Undo Delete Snap")
         composeTestRule.waitForIdle()

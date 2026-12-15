@@ -1,6 +1,7 @@
 package me.azraftaohid.snapnote.feature.camera
 
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import java.io.File
 
 enum class CameraPermissionStatus {
     GRANTED,
@@ -19,6 +20,7 @@ data class CameraUiState(
     val settings: SnapNoteSettings = SnapNoteSettings(),
     val isSettingsLoaded: Boolean = false,
     val savedSnapCount: Int = 0,
+    val latestSnapRenderFile: File? = null,
     val permissionStatus: CameraPermissionStatus = CameraPermissionStatus.REQUESTABLE,
     val hasRequestedCameraPermission: Boolean = false,
     val hasAutoPromptedCameraPermission: Boolean = false,

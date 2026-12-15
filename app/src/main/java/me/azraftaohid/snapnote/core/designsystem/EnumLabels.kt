@@ -8,20 +8,13 @@ import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.TextBgStyle
 import me.azraftaohid.snapnote.core.model.TextFontOption
 
+/** Short label for the camera's thumb-zone post-capture mode rail (`Text` / `Sketch` / `Ask`). */
 @StringRes
-fun PostCaptureBehavior.titleRes(): Int =
+fun PostCaptureBehavior.cameraModeLabelRes(): Int =
     when (this) {
-        PostCaptureBehavior.INSTANT_TEXT -> R.string.post_capture_instant_text_title
-        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.post_capture_freehand_sketch_title
-        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.post_capture_ask_every_time_title
-    }
-
-@StringRes
-fun PostCaptureBehavior.shortBadgeRes(): Int =
-    when (this) {
-        PostCaptureBehavior.INSTANT_TEXT -> R.string.post_capture_instant_text_badge
-        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.post_capture_freehand_sketch_badge
-        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.post_capture_ask_every_time_badge
+        PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_mode_text
+        PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_mode_sketch
+        PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_mode_ask
     }
 
 @StringRes

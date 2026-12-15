@@ -2,25 +2,32 @@ package me.azraftaohid.snapnote.core.designsystem
 
 import androidx.compose.ui.graphics.Color
 
-val ObsidianBackground = Color(0xFF0D0F14)
-val ObsidianSurface = Color(0xFF161922)
-val ObsidianSurfaceVariant = Color(0xFF212634)
-val ObsidianElevated = Color(0xFF282E3E)
+// Neutral matte-carbon surfaces & chrome (no blue cast against user photographs).
+val ObsidianBackground = Color(0xFF0B0C0E)
+val ObsidianSurface = Color(0xFF14161A)
+val ObsidianSurfaceVariant = Color(0xFF1C1F26)
+val ObsidianElevated = Color(0xFF242832)
+val SurfaceScrim = Color(0xC714161A) // ObsidianSurface @ 78% for floating HUD pills.
+val HairlineBorder = Color(0x14FFFFFF) // White @ 8%.
+val HairlineDivider = Color(0x0FFFFFFF) // White @ 6%.
 
-val ShutterAmber = Color(0xFFFF8A2B)
-val ShutterAmberBright = Color(0xFFFFA959)
-val ShutterAmberContainer = Color(0xFF3E2208)
-val OnShutterAmber = Color(0xFF1A0D00)
+// Primary accent.
+val ShutterAmber = Color(0xFFFF9233)
+val ShutterAmberBright = Color(0xFFFFB066)
+val ShutterAmberContainer = Color(0xFF36200B)
+val OnShutterAmber = Color(0xFF140B00)
 
+// Secondary accent (Sketch mode / brush / secondary info only).
 val StudioCyan = Color(0xFF38BDF8)
-val StudioCyanContainer = Color(0xFF0B354B)
+val StudioCyanContainer = Color(0xFF0B2C3E)
+val OnStudioCyan = Color(0xFF001B29)
 
 val CoralAlert = Color(0xFFFF5A5F)
 val MintSuccess = Color(0xFF2DD4BF)
 
-val TextPrimaryDark = Color(0xFFF5F7FA)
-val TextSecondaryDark = Color(0xFFA6B0C3)
-val TextMutedDark = Color(0xFF6E788C)
+val TextPrimaryDark = Color(0xFFF4F5F7)
+val TextSecondaryDark = Color(0xFF9CA3AF)
+val TextMutedDark = Color(0xFF6B7280)
 
 val AnnotationPalette =
     listOf(

@@ -47,12 +47,19 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.ShutterAmberContainer
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 
 internal val HudContentRotationKey = SemanticsPropertyKey<Float>("HudContentRotation")
 internal var SemanticsPropertyReceiver.hudContentRotation by HudContentRotationKey
+
+internal const val MIN_TOUCH_TARGET_DP = 48
+internal val HudTouchTarget = MIN_TOUCH_TARGET_DP.dp
+internal val HudVisualCircle = 40.dp
 
 @Composable
 internal fun HudAspectRatioButton(
@@ -63,34 +70,45 @@ internal fun HudAspectRatioButton(
     contentRotationDegrees: Float = 0f,
     onClick: () -> Unit,
 ) {
-    val borderColor = if (highlightBorder) ShutterAmber else Color.White.copy(alpha = 0.25f)
     Box(
         modifier =
             Modifier
-                .requiredSize(48.dp)
+                .requiredSize(HudTouchTarget)
                 .clip(CircleShape)
-                .background(ObsidianSurface.copy(alpha = 0.85f), CircleShape)
-                .border(width = 1.dp, color = borderColor, shape = CircleShape)
                 .semantics { this.contentDescription = contentDescription }
                 .clickable(role = Role.Button, onClick = onClick)
                 .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (highlightBorder) ShutterAmber else Color.White,
-            maxLines = 1,
+        Box(
             modifier =
                 Modifier
-                    .graphicsLayer { rotationZ = contentRotationDegrees }
-                    .semantics { hudContentRotation = contentRotationDegrees },
-        )
+                    .size(HudVisualCircle)
+                    .background(SurfaceScrim, CircleShape)
+                    .border(width = 1.dp, color = HairlineBorder, shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (highlightBorder) ShutterAmber else TextPrimaryDark,
+                maxLines = 1,
+                softWrap = false,
+                modifier =
+                    Modifier
+                        .graphicsLayer { rotationZ = contentRotationDegrees }
+                        .semantics { hudContentRotation = contentRotationDegrees },
+            )
+        }
     }
 }
 
+/**
+ * Frosted circular HUD control: a [sizeDp] touch target (never below 48dp) wrapping a smaller [visualSizeDp]
+ * circle with a hairline border. Active state tints the glyph amber on a subtle amber container.
+ */
 @Composable
 internal fun HudCircleIconButton(
     icon: ImageVector,
@@ -98,51 +116,54 @@ internal fun HudCircleIconButton(
     active: Boolean,
     testTag: String,
     sizeDp: Int = 48,
+    visualSizeDp: Int = 40,
+    containerColor: Color = SurfaceScrim,
     enabled: Boolean = true,
-    highlightBorder: Boolean = false,
     contentRotationDegrees: Float = 0f,
     onClick: () -> Unit,
 ) {
     val bgColor =
         when {
-            !enabled -> ObsidianSurface.copy(alpha = 0.45f)
-            active -> ShutterAmber
-            else -> ObsidianSurface.copy(alpha = 0.85f)
+            !enabled -> containerColor.copy(alpha = containerColor.alpha * 0.55f)
+            active -> ShutterAmberContainer
+            else -> containerColor
         }
-    val borderColor =
-        when {
-            !enabled -> Color.White.copy(alpha = 0.12f)
-            active || highlightBorder -> ShutterAmber
-            else -> Color.White.copy(alpha = 0.25f)
-        }
+    val borderColor = if (active && enabled) ShutterAmber.copy(alpha = 0.45f) else HairlineBorder
     val iconTint =
         when {
-            !enabled -> Color.White.copy(alpha = 0.32f)
-            active -> Color(0xFF140B00)
-            else -> Color.White
+            !enabled -> TextPrimaryDark.copy(alpha = 0.32f)
+            active -> ShutterAmber
+            else -> TextPrimaryDark
         }
     Box(
         modifier =
             Modifier
-                .requiredSize(sizeDp.dp)
+                .requiredSize(sizeDp.coerceAtLeast(MIN_TOUCH_TARGET_DP).dp)
                 .clip(CircleShape)
-                .background(bgColor, CircleShape)
-                .border(width = 1.dp, color = borderColor, shape = CircleShape)
                 .semantics { this.contentDescription = contentDescription }
                 .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
                 .testTag(testTag),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = iconTint,
+        Box(
             modifier =
                 Modifier
-                    .size(22.dp)
-                    .graphicsLayer { rotationZ = contentRotationDegrees }
-                    .semantics { hudContentRotation = contentRotationDegrees },
-        )
+                    .size(visualSizeDp.dp)
+                    .background(bgColor, CircleShape)
+                    .border(width = 1.dp, color = borderColor, shape = CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = iconTint,
+                modifier =
+                    Modifier
+                        .size(if (visualSizeDp >= 50) 24.dp else 19.dp)
+                        .graphicsLayer { rotationZ = contentRotationDegrees }
+                        .semantics { hudContentRotation = contentRotationDegrees },
+            )
+        }
     }
 }
 
@@ -312,50 +333,21 @@ internal fun CompositionGridOverlay(modifier: Modifier = Modifier) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
-        val lineColor = Color.White.copy(alpha = 0.18f)
+        val lineColor = Color.White.copy(alpha = 0.14f)
         val stroke = 1.dp.toPx()
-
-        drawLine(
-            color = lineColor,
-            start = Offset(w / 3f, 0f),
-            end = Offset(w / 3f, h),
-            strokeWidth = stroke,
-        )
-        drawLine(
-            color = lineColor,
-            start = Offset(2f * w / 3f, 0f),
-            end = Offset(2f * w / 3f, h),
-            strokeWidth = stroke,
-        )
-
-        drawLine(
-            color = lineColor,
-            start = Offset(0f, h / 3f),
-            end = Offset(w, h / 3f),
-            strokeWidth = stroke,
-        )
-        drawLine(
-            color = lineColor,
-            start = Offset(0f, 2f * h / 3f),
-            end = Offset(w, 2f * h / 3f),
-            strokeWidth = stroke,
-        )
-
-        val cx = w / 2f
-        val cy = h / 2f
-        val arm = 14.dp.toPx()
-        val reticleColor = Color(0xFFFF8A2B).copy(alpha = 0.55f)
-        drawLine(
-            color = reticleColor,
-            start = Offset(cx - arm, cy),
-            end = Offset(cx + arm, cy),
-            strokeWidth = 1.5.dp.toPx(),
-        )
-        drawLine(
-            color = reticleColor,
-            start = Offset(cx, cy - arm),
-            end = Offset(cx, cy + arm),
-            strokeWidth = 1.5.dp.toPx(),
-        )
+        for (fraction in floatArrayOf(1f / 3f, 2f / 3f)) {
+            drawLine(
+                color = lineColor,
+                start = Offset(w * fraction, 0f),
+                end = Offset(w * fraction, h),
+                strokeWidth = stroke,
+            )
+            drawLine(
+                color = lineColor,
+                start = Offset(0f, h * fraction),
+                end = Offset(w, h * fraction),
+                strokeWidth = stroke,
+            )
+        }
     }
 }

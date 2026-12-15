@@ -19,18 +19,13 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
-import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 
 @Composable
@@ -67,7 +62,7 @@ internal fun CameraLandscapeLayout(
                 showAspectStatusPill = showAspectStatusPill,
                 compactVertical = true,
                 hudContentRotation = hudContentRotation,
-                onCyclePostCaptureMode = onCyclePostCaptureMode,
+                onImportPhoto = onImportPhoto,
                 onCycleAspectRatio = onCycleAspectRatio,
                 onCycleFlashMode = onCycleFlashMode,
                 onOpenSettings = onOpenSettings,
@@ -166,7 +161,7 @@ internal fun CameraLandscapeLayout(
                 uiState = uiState,
                 postCaptureBehavior = settings.postCaptureBehavior,
                 hudContentRotation = hudContentRotation,
-                onImportPhoto = onImportPhoto,
+                onCyclePostCaptureMode = onCyclePostCaptureMode,
                 onToggleLens = onToggleLens,
                 onOpenRecentCaptures = onOpenRecentCaptures,
                 onShutterClick = { onShutterClick(stageAspectRatioRef[0]) },
@@ -180,7 +175,7 @@ private fun LandscapeRightControlDeck(
     uiState: CameraUiState,
     postCaptureBehavior: PostCaptureBehavior,
     hudContentRotation: Float,
-    onImportPhoto: () -> Unit,
+    onCyclePostCaptureMode: () -> Unit,
     onToggleLens: () -> Unit,
     onOpenRecentCaptures: () -> Unit,
     onShutterClick: () -> Unit,
@@ -195,40 +190,31 @@ private fun LandscapeRightControlDeck(
                         .union(WindowInsets.displayCutout.only(WindowInsetsSides.End)),
                 ).padding(start = 6.dp, end = 12.dp, top = 4.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Column(
             modifier = Modifier.verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(10.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            HudCircleIconButton(
-                icon = Icons.Default.PhotoLibrary,
-                contentDescription = stringResource(R.string.import_from_gallery),
-                active = false,
-                sizeDp = 48,
-                enabled = !uiState.isBusy,
-                contentRotationDegrees = hudContentRotation,
-                testTag = "import_photo_button",
-                onClick = onImportPhoto,
-            )
-
-            HudCircleIconButton(
-                icon = Icons.Default.Cameraswitch,
-                contentDescription = stringResource(R.string.switch_camera),
-                active = false,
-                sizeDp = 48,
-                enabled = uiState.canSwitchLens && !uiState.isBusy,
-                contentRotationDegrees = hudContentRotation,
-                testTag = "switch_camera_lens_button",
-                onClick = onToggleLens,
-            )
-
-            SnapsBadgedButton(
+            SnapsThumbnailButton(
+                latestRenderFile = uiState.latestSnapRenderFile,
                 savedSnapCount = uiState.savedSnapCount,
-                sizeDp = 48,
                 contentRotationDegrees = hudContentRotation,
                 onClick = onOpenRecentCaptures,
+                // Leave room for the count badge, which hangs past the thumbnail's top edge.
+                modifier = Modifier.padding(top = 6.dp),
+            )
+
+            CompactPostCaptureModeButton(
+                selected = postCaptureBehavior,
+                onCycle = onCyclePostCaptureMode,
+            )
+
+            FlipLensButton(
+                enabled = uiState.canSwitchLens && !uiState.isBusy,
+                contentRotationDegrees = hudContentRotation,
+                onClick = onToggleLens,
             )
         }
 

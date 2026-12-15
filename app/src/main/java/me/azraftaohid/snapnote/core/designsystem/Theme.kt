@@ -6,7 +6,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import me.azraftaohid.snapnote.core.rendering.FontProvider
 
@@ -17,7 +16,7 @@ private val SnapNoteDarkColorScheme =
         primaryContainer = ShutterAmberContainer,
         onPrimaryContainer = ShutterAmberBright,
         secondary = StudioCyan,
-        onSecondary = Color(0xFF001E2C),
+        onSecondary = OnStudioCyan,
         secondaryContainer = StudioCyanContainer,
         onSecondaryContainer = StudioCyan,
         tertiary = MintSuccess,
@@ -28,7 +27,10 @@ private val SnapNoteDarkColorScheme =
         surfaceVariant = ObsidianSurfaceVariant,
         onSurfaceVariant = TextSecondaryDark,
         error = CoralAlert,
-        outline = Color(0xFF3A4256),
+        outline = HairlineBorder,
+        outlineVariant = HairlineDivider,
+        surfaceContainer = ObsidianElevated,
+        surfaceContainerHigh = ObsidianElevated,
     )
 
 @Composable

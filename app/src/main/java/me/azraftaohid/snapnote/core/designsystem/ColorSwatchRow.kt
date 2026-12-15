@@ -45,12 +45,23 @@ fun annotationColorNameRes(colorArgb: Int): Int =
         else -> R.string.selected_color_cd
     }
 
+private val SwatchDotSize = 30.dp
+private val SwatchRingWidth = 2.dp
+private val SwatchRingGap = 2.dp
+private val SwatchRingSize = SwatchDotSize + (SwatchRingGap + SwatchRingWidth) * 2
+
+/**
+ * Horizontal radio group over the fixed [AnnotationPalette]. Each swatch is a 48.dp touch target
+ * holding a 30.dp color dot; the selected dot gets a crisp [activeRingColor] outer ring separated
+ * from it by a dark gap, plus a contrast-aware check mark.
+ */
 @Composable
 fun ColorSwatchRow(
     selectedColorArgb: Int,
     onSelectColor: (Int) -> Unit,
     tagPrefix: String,
     modifier: Modifier = Modifier,
+    activeRingColor: Color = TextPrimaryDark,
 ) {
     Row(
         modifier =
@@ -81,24 +92,36 @@ fun ColorSwatchRow(
                 Box(
                     modifier =
                         Modifier
-                            .requiredSize(34.dp)
-                            .clip(CircleShape)
-                            .background(composeColor, CircleShape)
-                            .border(
-                                width = if (selected) 2.5.dp else 1.dp,
-                                color = if (selected) ShutterAmber else Color.White.copy(alpha = 0.25f),
-                                shape = CircleShape,
+                            .requiredSize(SwatchRingSize)
+                            .then(
+                                if (selected) {
+                                    Modifier
+                                        .background(ObsidianBackground, CircleShape)
+                                        .border(SwatchRingWidth, activeRingColor, CircleShape)
+                                } else {
+                                    Modifier
+                                },
                             ),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (selected) {
-                        val checkTint = if (composeColor.luminance() > 0.5f) Color.Black else Color.White
-                        Icon(
-                            imageVector = Icons.Default.Check,
-                            contentDescription = null,
-                            tint = checkTint,
-                            modifier = Modifier.size(16.dp),
-                        )
+                    Box(
+                        modifier =
+                            Modifier
+                                .requiredSize(SwatchDotSize)
+                                .clip(CircleShape)
+                                .background(composeColor, CircleShape)
+                                .border(width = 1.dp, color = Color.White.copy(alpha = 0.2f), shape = CircleShape),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        if (selected) {
+                            val checkTint = if (composeColor.luminance() > 0.5f) Color.Black else Color.White
+                            Icon(
+                                imageVector = Icons.Default.Check,
+                                contentDescription = null,
+                                tint = checkTint,
+                                modifier = Modifier.size(14.dp),
+                            )
+                        }
                     }
                 }
             }

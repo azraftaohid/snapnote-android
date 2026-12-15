@@ -14,10 +14,12 @@ import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
@@ -152,6 +154,10 @@ class CapturesScreenLandscapeTest {
                     node.config.getOrNull(SemanticsActions.OnClick)?.label == "Edit snap"
                 },
             ).assertTouchSizeAtLeast(48.dp)
+        // Grid photo cards are taller than the 320dp-high landscape viewport: bring the footer actions into view.
+        composeTestRule
+            .onNodeWithTag("recent_captures_list")
+            .performScrollToNode(hasTestTag("delete_snap_card_${snap.id}"))
         composeTestRule
             .onNodeWithTag("share_snap_card_${snap.id}")
             .assertContentDescriptionEquals("Share photo")

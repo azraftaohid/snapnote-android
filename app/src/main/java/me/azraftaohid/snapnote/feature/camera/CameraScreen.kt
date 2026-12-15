@@ -48,6 +48,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 
 @Composable
 fun CameraRoute(
@@ -187,6 +188,7 @@ fun CameraRoute(
             }
         },
         onOpenSettings = onOpenSettings,
+        onSelectPostCaptureMode = viewModel::onSelectPostCaptureMode,
         onCyclePostCaptureMode = viewModel::onCyclePostCaptureMode,
         onOpenRecentCaptures = onOpenRecentCaptures,
         onSnackbarHandled = viewModel::onSnackbarHandled,
@@ -208,6 +210,7 @@ fun CameraScreen(
     onCapturePhoto: (viewportAspectRatio: Float, orientation: CaptureOrientation) -> Unit,
     onImportPhoto: () -> Unit,
     onOpenSettings: () -> Unit,
+    onSelectPostCaptureMode: (PostCaptureBehavior) -> Unit,
     onCyclePostCaptureMode: () -> Unit,
     onOpenRecentCaptures: () -> Unit,
     onSnackbarHandled: () -> Unit,
@@ -333,6 +336,20 @@ fun CameraScreen(
         onSelectZoom(newZoom)
     }
 
+    val handleSelectPostCaptureMode: (PostCaptureBehavior) -> Unit = { behavior ->
+        if (settings.hapticFeedback && behavior != settings.postCaptureBehavior) {
+            localView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        onSelectPostCaptureMode(behavior)
+    }
+
+    val handleCyclePostCaptureMode: () -> Unit = {
+        if (settings.hapticFeedback) {
+            localView.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+        }
+        onCyclePostCaptureMode()
+    }
+
     BoxWithConstraints(
         modifier =
             Modifier
@@ -353,7 +370,7 @@ fun CameraScreen(
                 snackbarHostState = snackbarHostState,
                 onPreviewViewAvailable = onPreviewViewAvailable,
                 onTapFocus = handleTapFocus,
-                onCyclePostCaptureMode = onCyclePostCaptureMode,
+                onCyclePostCaptureMode = handleCyclePostCaptureMode,
                 onCycleAspectRatio = handleCycleAspectRatio,
                 onCycleFlashMode = handleCycleFlashMode,
                 onOpenSettings = onOpenSettings,
@@ -384,7 +401,7 @@ fun CameraScreen(
                 snackbarHostState = snackbarHostState,
                 onPreviewViewAvailable = onPreviewViewAvailable,
                 onTapFocus = handleTapFocus,
-                onCyclePostCaptureMode = onCyclePostCaptureMode,
+                onSelectPostCaptureMode = handleSelectPostCaptureMode,
                 onCycleAspectRatio = handleCycleAspectRatio,
                 onCycleFlashMode = handleCycleFlashMode,
                 onOpenSettings = onOpenSettings,

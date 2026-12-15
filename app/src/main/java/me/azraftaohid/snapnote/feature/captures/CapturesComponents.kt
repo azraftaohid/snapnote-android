@@ -62,8 +62,14 @@ import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
+import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.TextMutedDark
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 
 @Composable
 internal fun CapturesEmptyState(
@@ -98,8 +104,8 @@ internal fun CapturesEmptyState(
                     Modifier
                         .size(76.dp)
                         .clip(CircleShape)
-                        .background(ObsidianElevated)
-                        .border(1.dp, ShutterAmber.copy(alpha = 0.45f), CircleShape),
+                        .background(ObsidianSurfaceVariant)
+                        .border(1.dp, HairlineBorder, CircleShape),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -113,7 +119,7 @@ internal fun CapturesEmptyState(
             Text(
                 text = stringResource(R.string.saved_captures_empty),
                 style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = TextSecondaryDark,
                 textAlign = TextAlign.Center,
             )
             Spacer(modifier = Modifier.height(22.dp))
@@ -122,7 +128,7 @@ internal fun CapturesEmptyState(
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = ShutterAmber,
-                        contentColor = Color(0xFF140B00),
+                        contentColor = OnShutterAmber,
                     ),
                 shape = RoundedCornerShape(50),
                 contentPadding = PaddingValues(horizontal = 22.dp, vertical = 12.dp),
@@ -147,21 +153,9 @@ internal fun CapturesEmptyState(
     }
 }
 
+/** Localized `1 text • 1 sketch` summary, or `""` when the snap has no annotations. */
 @Composable
-internal fun CaptureSnapCard(
-    item: CaptureCardUiModel,
-    isOpening: Boolean,
-    onOpenInEditor: () -> Unit,
-    onShare: () -> Unit,
-    onDelete: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val platformContext = LocalPlatformContext.current
-    val density = LocalDensity.current
-    val thumbSizePx = remember(density) { with(density) { 64.dp.roundToPx() } }
-    var imageFailed by remember(item.renderFile) { mutableStateOf(false) }
-    var loadedRenderFileName by remember(item.renderFile) { mutableStateOf<String?>(null) }
-
+internal fun annotationSummaryText(item: CaptureCardUiModel): String {
     val textSummary =
         if (item.textLayerCount > 0) {
             pluralStringResource(R.plurals.captures_text_layer_count, item.textLayerCount, item.textLayerCount)
@@ -174,22 +168,154 @@ internal fun CaptureSnapCard(
         } else {
             null
         }
-    val annotationSummary =
-        when {
-            textSummary != null && sketchSummary != null ->
-                stringResource(R.string.captures_annotation_summary_separator, textSummary, sketchSummary)
-            textSummary != null -> textSummary
-            sketchSummary != null -> sketchSummary
-            else -> ""
+    return when {
+        textSummary != null && sketchSummary != null ->
+            stringResource(R.string.captures_annotation_summary_separator, textSummary, sketchSummary)
+        textSummary != null -> textSummary
+        sketchSummary != null -> sketchSummary
+        else -> ""
+    }
+}
+
+/**
+ * Bounded Coil thumbnail for a saved snap's render file, with the error fallback icon, the
+ * `isOpening` dim/spinner overlay, and the [CapturesSemantics.LoadedRenderFileKey] test contract.
+ */
+@Composable
+internal fun CaptureThumbnail(
+    item: CaptureCardUiModel,
+    decodeSizePx: Int,
+    isOpening: Boolean,
+    modifier: Modifier = Modifier,
+    fallbackIconSize: Dp = 24.dp,
+    spinnerSize: Dp = 20.dp,
+) {
+    val platformContext = LocalPlatformContext.current
+    var imageFailed by remember(item.renderFile) { mutableStateOf(false) }
+    var loadedRenderFileName by remember(item.renderFile) { mutableStateOf<String?>(null) }
+
+    Box(
+        modifier = modifier.background(Color.Black),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (!imageFailed) {
+            AsyncImage(
+                model =
+                    ImageRequest
+                        .Builder(platformContext)
+                        .data(item.renderFile)
+                        .size(decodeSizePx)
+                        .build(),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                onLoading = { loadedRenderFileName = null },
+                onError = {
+                    imageFailed = true
+                    loadedRenderFileName = null
+                },
+                onSuccess = {
+                    imageFailed = false
+                    loadedRenderFileName = item.renderFileName
+                },
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .semantics {
+                            loadedRenderFileName?.let { set(CapturesSemantics.LoadedRenderFileKey, it) }
+                        }.testTag("snap_card_image_${item.id}"),
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.PhotoLibrary,
+                contentDescription = null,
+                tint = TextMutedDark,
+                modifier = Modifier.size(fallbackIconSize),
+            )
         }
+        if (isOpening) {
+            Box(
+                modifier =
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.55f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                CircularProgressIndicator(
+                    color = ShutterAmber,
+                    strokeWidth = 2.dp,
+                    modifier = Modifier.size(spinnerSize),
+                )
+            }
+        }
+    }
+}
+
+/** 48.dp Share + Delete icon actions shared by the grid and list cards. */
+@Composable
+internal fun CaptureCardActions(
+    itemId: String,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+    iconSize: Dp = 20.dp,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = onShare,
+            modifier =
+                Modifier
+                    .size(48.dp)
+                    .testTag("share_snap_card_$itemId"),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Share,
+                contentDescription = stringResource(R.string.share_photo_cd),
+                tint = TextPrimaryDark,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+        IconButton(
+            onClick = onDelete,
+            modifier =
+                Modifier
+                    .size(48.dp)
+                    .testTag("delete_snap_card_$itemId"),
+        ) {
+            Icon(
+                imageVector = Icons.Default.DeleteOutline,
+                contentDescription = stringResource(R.string.delete_photo_cd),
+                tint = TextSecondaryDark,
+                modifier = Modifier.size(iconSize),
+            )
+        }
+    }
+}
+
+/** Compact matte-carbon row card used by [CapturesViewMode.LIST]. */
+@Composable
+internal fun CaptureSnapCard(
+    item: CaptureCardUiModel,
+    isOpening: Boolean,
+    onOpenInEditor: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val density = LocalDensity.current
+    val thumbSizePx = remember(density) { with(density) { 72.dp.roundToPx() } }
+    val annotationSummary = annotationSummaryText(item)
+    val cardShape = RoundedCornerShape(18.dp)
 
     Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = ObsidianElevated),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.06f)),
+        shape = cardShape,
+        colors = CardDefaults.cardColors(containerColor = ObsidianSurface),
+        border = BorderStroke(1.dp, HairlineBorder),
         modifier =
             modifier
-                .clip(RoundedCornerShape(16.dp))
+                .clip(cardShape)
                 .clickable(
                     enabled = !isOpening,
                     role = Role.Button,
@@ -201,68 +327,19 @@ internal fun CaptureSnapCard(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+                    .padding(start = 10.dp, top = 10.dp, bottom = 10.dp, end = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
+            CaptureThumbnail(
+                item = item,
+                decodeSizePx = thumbSizePx,
+                isOpening = isOpening,
                 modifier =
                     Modifier
-                        .size(64.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color.Black)
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp)),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (!imageFailed) {
-                    AsyncImage(
-                        model =
-                            ImageRequest
-                                .Builder(platformContext)
-                                .data(item.renderFile)
-                                .size(thumbSizePx)
-                                .build(),
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        onLoading = { loadedRenderFileName = null },
-                        onError = {
-                            imageFailed = true
-                            loadedRenderFileName = null
-                        },
-                        onSuccess = {
-                            imageFailed = false
-                            loadedRenderFileName = item.renderFileName
-                        },
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .semantics {
-                                    loadedRenderFileName?.let { set(CapturesSemantics.LoadedRenderFileKey, it) }
-                                }.testTag("snap_card_image_${item.id}"),
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.PhotoLibrary,
-                        contentDescription = null,
-                        tint = Color.White.copy(alpha = 0.25f),
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                if (isOpening) {
-                    Box(
-                        modifier =
-                            Modifier
-                                .fillMaxSize()
-                                .background(Color.Black.copy(alpha = 0.55f)),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        CircularProgressIndicator(
-                            color = ShutterAmber,
-                            strokeWidth = 2.dp,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                }
-            }
+                        .size(72.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, HairlineBorder, RoundedCornerShape(14.dp)),
+            )
 
             Spacer(modifier = Modifier.width(12.dp))
 
@@ -276,14 +353,14 @@ internal fun CaptureSnapCard(
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = Color.White,
+                    color = TextPrimaryDark,
                 )
                 Text(
                     text = item.formattedTimestamp,
                     style = MaterialTheme.typography.labelSmall,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = TextSecondaryDark,
                 )
                 if (annotationSummary.isNotEmpty()) {
                     Text(
@@ -296,39 +373,11 @@ internal fun CaptureSnapCard(
                 }
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = onShare,
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .testTag("share_snap_card_${item.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Share,
-                        contentDescription = stringResource(R.string.share_photo_cd),
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-
-                IconButton(
-                    onClick = onDelete,
-                    modifier =
-                        Modifier
-                            .size(48.dp)
-                            .testTag("delete_snap_card_${item.id}"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.DeleteOutline,
-                        contentDescription = stringResource(R.string.delete_photo_cd),
-                        tint = Color.White.copy(alpha = 0.72f),
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+            CaptureCardActions(
+                itemId = item.id,
+                onShare = onShare,
+                onDelete = onDelete,
+            )
         }
     }
 }

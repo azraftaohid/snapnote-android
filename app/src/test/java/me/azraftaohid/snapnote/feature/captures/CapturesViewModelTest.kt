@@ -1,5 +1,6 @@
 package me.azraftaohid.snapnote.feature.captures
 
+import androidx.lifecycle.SavedStateHandle
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -79,7 +80,7 @@ class CapturesViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun createViewModel(): CapturesViewModel =
+    private fun createViewModel(savedStateHandle: SavedStateHandle = SavedStateHandle()): CapturesViewModel =
         CapturesViewModel(
             snapRepository = snapRepository,
             draftRepository = draftRepository,
@@ -87,12 +88,15 @@ class CapturesViewModelTest {
             timestampFormatter = timestampFormatter,
             ioDispatcher = testDispatcher,
             appScope = appScope,
+            savedStateHandle = savedStateHandle,
         )
 
     private fun seedSnap(
         id: String = "snap-${UUID.randomUUID()}",
         caption: String = "Test Shot",
         writeRenderFile: Boolean = true,
+        hasText: Boolean = true,
+        hasSketch: Boolean = true,
     ): Snap {
         val renderName = "$id-render.jpg"
         if (writeRenderFile) {
@@ -110,22 +114,136 @@ class CapturesViewModelTest {
                 caption = caption,
                 annotations =
                     AnnotationDoc(
-                        textOverlays = listOf(TextOverlayItem(id = "t1", text = caption)),
+                        textOverlays = if (hasText) listOf(TextOverlayItem(id = "t1", text = caption)) else emptyList(),
                         strokes =
-                            listOf(
-                                SketchStroke(
-                                    id = "s1",
-                                    points = listOf(NormalizedPoint(0.1f, 0.1f), NormalizedPoint(0.5f, 0.5f)),
-                                    colorArgb = 0xFFFFFFFF.toInt(),
-                                    strokeWidthDp = 4f,
-                                    brushType = BrushType.INK_PEN,
-                                ),
-                            ),
+                            if (!hasSketch) {
+                                emptyList()
+                            } else {
+                                listOf(
+                                    SketchStroke(
+                                        id = "s1",
+                                        points = listOf(NormalizedPoint(0.1f, 0.1f), NormalizedPoint(0.5f, 0.5f)),
+                                        colorArgb = 0xFFFFFFFF.toInt(),
+                                        strokeWidthDp = 4f,
+                                        brushType = BrushType.INK_PEN,
+                                    ),
+                                )
+                            },
                     ),
             )
         snapRepository.addSnap(snap)
         return snap
     }
+
+    @Test
+    fun selectFilter_filtersVisibleSnaps_keepsTotalCount_andPersistsToSavedState() =
+        runTest(testDispatcher) {
+            val both = seedSnap(id = "snap-both", hasText = true, hasSketch = true)
+            val textOnly = seedSnap(id = "snap-text", hasText = true, hasSketch = false)
+            val sketchOnly = seedSnap(id = "snap-sketch", hasText = false, hasSketch = true)
+            val plain = seedSnap(id = "snap-plain", hasText = false, hasSketch = false)
+            val handle = SavedStateHandle()
+            val vm = createViewModel(handle)
+            advanceUntilIdle()
+
+            assertEquals(CapturesFilter.ALL, vm.uiState.value.selectedFilter)
+            assertEquals(4, vm.uiState.value.totalVisibleCount)
+            assertEquals(
+                setOf(both.id, textOnly.id, sketchOnly.id, plain.id),
+                vm.uiState.value.visibleSnaps
+                    .map { it.id }
+                    .toSet(),
+            )
+
+            vm.onSelectFilter(CapturesFilter.TEXT)
+            assertEquals(CapturesFilter.TEXT, vm.uiState.value.selectedFilter)
+            assertEquals("TEXT", handle.get<String>("captures_selected_filter"))
+            assertEquals(
+                setOf(both.id, textOnly.id),
+                vm.uiState.value.visibleSnaps
+                    .map { it.id }
+                    .toSet(),
+            )
+            assertEquals(4, vm.uiState.value.totalVisibleCount)
+
+            vm.onSelectFilter(CapturesFilter.SKETCH)
+            assertEquals("SKETCH", handle.get<String>("captures_selected_filter"))
+            assertEquals(
+                setOf(both.id, sketchOnly.id),
+                vm.uiState.value.visibleSnaps
+                    .map { it.id }
+                    .toSet(),
+            )
+
+            // Pending delete is excluded from both the filtered list and the total count.
+            vm.onRequestDeleteSnap(sketchOnly.id)
+            assertEquals(
+                listOf(both.id),
+                vm.uiState.value.visibleSnaps
+                    .map { it.id },
+            )
+            assertEquals(3, vm.uiState.value.totalVisibleCount)
+            vm.onUndoDelete()
+            advanceUntilIdle()
+
+            vm.onSelectFilter(CapturesFilter.ALL)
+            assertEquals("ALL", handle.get<String>("captures_selected_filter"))
+            assertEquals(4, vm.uiState.value.visibleSnaps.size)
+        }
+
+    @Test
+    fun toggleViewMode_flipsGridAndList_andPersistsToSavedState() =
+        runTest(testDispatcher) {
+            val handle = SavedStateHandle()
+            val vm = createViewModel(handle)
+            advanceUntilIdle()
+
+            assertEquals(CapturesViewMode.GRID, vm.uiState.value.viewMode)
+            vm.onToggleViewMode()
+            assertEquals(CapturesViewMode.LIST, vm.uiState.value.viewMode)
+            assertEquals("LIST", handle.get<String>("captures_view_mode"))
+            vm.onToggleViewMode()
+            assertEquals(CapturesViewMode.GRID, vm.uiState.value.viewMode)
+            assertEquals("GRID", handle.get<String>("captures_view_mode"))
+        }
+
+    @Test
+    fun filterAndViewMode_restoreFromSavedState_andFallBackOnUnknownNames() =
+        runTest(testDispatcher) {
+            seedSnap(id = "snap-text", hasText = true, hasSketch = false)
+            seedSnap(id = "snap-sketch", hasText = false, hasSketch = true)
+            val restored =
+                createViewModel(
+                    SavedStateHandle(
+                        mapOf(
+                            "captures_selected_filter" to "SKETCH",
+                            "captures_view_mode" to "LIST",
+                        ),
+                    ),
+                )
+            advanceUntilIdle()
+            assertEquals(CapturesFilter.SKETCH, restored.uiState.value.selectedFilter)
+            assertEquals(CapturesViewMode.LIST, restored.uiState.value.viewMode)
+            assertEquals(
+                listOf("snap-sketch"),
+                restored.uiState.value.visibleSnaps
+                    .map { it.id },
+            )
+            assertEquals(2, restored.uiState.value.totalVisibleCount)
+
+            val corrupted =
+                createViewModel(
+                    SavedStateHandle(
+                        mapOf(
+                            "captures_selected_filter" to "BOGUS",
+                            "captures_view_mode" to "MOSAIC",
+                        ),
+                    ),
+                )
+            advanceUntilIdle()
+            assertEquals(CapturesFilter.ALL, corrupted.uiState.value.selectedFilter)
+            assertEquals(CapturesViewMode.GRID, corrupted.uiState.value.viewMode)
+        }
 
     @Test
     fun shareSnap_emitsShareRequestWithZeroRoomWrites_andHandlesMissingFile() =
@@ -311,6 +429,7 @@ class CapturesViewModelTest {
                     timestampFormatter = timestampFormatter,
                     ioDispatcher = trackingIoDispatcher,
                     appScope = appScope,
+                    savedStateHandle = SavedStateHandle(),
                 )
             advanceUntilIdle()
 

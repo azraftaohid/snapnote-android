@@ -1,12 +1,13 @@
 package me.azraftaohid.snapnote.feature.studio
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -26,6 +27,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -56,6 +59,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -70,10 +74,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.CoralAlert
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
+import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.OnStudioCyan
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -213,11 +222,8 @@ internal fun StudioBottomToolDock(
     onSelectTextColor: (Int) -> Unit,
     onSelectTextBgStyle: (TextBgStyle) -> Unit,
     onSelectTextFont: (TextFontOption) -> Unit,
-    onChangeTextSize: (Float) -> Unit,
-    onTextSizeChangeFinished: () -> Unit,
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
-    onChangeBrushWidth: (Float) -> Unit,
 ) {
     val bottomInsets =
         WindowInsets.navigationBars
@@ -226,8 +232,8 @@ internal fun StudioBottomToolDock(
 
     Surface(
         color = ObsidianSurface,
-        tonalElevation = 8.dp,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        border = BorderStroke(1.dp, HairlineBorder),
         modifier =
             Modifier
                 .fillMaxWidth()
@@ -237,43 +243,31 @@ internal fun StudioBottomToolDock(
             modifier =
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            when (uiState.activeTool) {
-                ActiveAnnotationTool.TEXT -> {
-                    TextToolControlPanel(
-                        uiState = uiState,
-                        fontProvider = fontProvider,
-                        onAddNewText = onAddNewText,
-                        onSelectTextColor = onSelectTextColor,
-                        onSelectTextBgStyle = onSelectTextBgStyle,
-                        onSelectTextFont = onSelectTextFont,
-                        onChangeTextSize = onChangeTextSize,
-                        onTextSizeChangeFinished = onTextSizeChangeFinished,
-                    )
-                }
-
-                ActiveAnnotationTool.SKETCH -> {
-                    SketchToolControlPanel(
-                        uiState = uiState,
-                        onSelectBrushType = onSelectBrushType,
-                        onSelectBrushColor = onSelectBrushColor,
-                        onChangeBrushWidth = onChangeBrushWidth,
-                    )
-                }
-
-                ActiveAnnotationTool.NONE -> Unit
-            }
+            StudioActiveToolPanel(
+                uiState = uiState,
+                fontProvider = fontProvider,
+                onAddNewText = onAddNewText,
+                onSelectTextColor = onSelectTextColor,
+                onSelectTextBgStyle = onSelectTextBgStyle,
+                onSelectTextFont = onSelectTextFont,
+                onSelectBrushType = onSelectBrushType,
+                onSelectBrushColor = onSelectBrushColor,
+            )
 
             if (uiState.activeTool != ActiveAnnotationTool.NONE) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(4.dp))
             }
 
             StudioModeTabBar(
                 activeTool = uiState.activeTool,
                 isSaving = uiState.isSaving,
-                compact = false,
+                modifier =
+                    Modifier
+                        .widthIn(max = 260.dp)
+                        .fillMaxWidth(),
                 onSelectTool = onSelectTool,
             )
         }
@@ -289,11 +283,8 @@ internal fun StudioSideToolDock(
     onSelectTextColor: (Int) -> Unit,
     onSelectTextBgStyle: (TextBgStyle) -> Unit,
     onSelectTextFont: (TextFontOption) -> Unit,
-    onChangeTextSize: (Float) -> Unit,
-    onTextSizeChangeFinished: () -> Unit,
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
-    onChangeBrushWidth: (Float) -> Unit,
 ) {
     val sideInsets =
         WindowInsets.navigationBars
@@ -303,8 +294,8 @@ internal fun StudioSideToolDock(
 
     Surface(
         color = ObsidianSurface,
-        tonalElevation = 8.dp,
         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
+        border = BorderStroke(1.dp, HairlineBorder),
         modifier =
             Modifier
                 .width(248.dp)
@@ -323,129 +314,142 @@ internal fun StudioSideToolDock(
             StudioModeTabBar(
                 activeTool = uiState.activeTool,
                 isSaving = uiState.isSaving,
-                compact = true,
+                modifier = Modifier.fillMaxWidth(),
                 onSelectTool = onSelectTool,
             )
 
-            when (uiState.activeTool) {
-                ActiveAnnotationTool.TEXT -> {
-                    TextToolControlPanel(
-                        uiState = uiState,
-                        fontProvider = fontProvider,
-                        compactSidePanel = true,
-                        onAddNewText = onAddNewText,
-                        onSelectTextColor = onSelectTextColor,
-                        onSelectTextBgStyle = onSelectTextBgStyle,
-                        onSelectTextFont = onSelectTextFont,
-                        onChangeTextSize = onChangeTextSize,
-                        onTextSizeChangeFinished = onTextSizeChangeFinished,
-                    )
-                }
-
-                ActiveAnnotationTool.SKETCH -> {
-                    SketchToolControlPanel(
-                        uiState = uiState,
-                        compactSidePanel = true,
-                        onSelectBrushType = onSelectBrushType,
-                        onSelectBrushColor = onSelectBrushColor,
-                        onChangeBrushWidth = onChangeBrushWidth,
-                    )
-                }
-
-                ActiveAnnotationTool.NONE -> Unit
-            }
+            StudioActiveToolPanel(
+                uiState = uiState,
+                fontProvider = fontProvider,
+                onAddNewText = onAddNewText,
+                onSelectTextColor = onSelectTextColor,
+                onSelectTextBgStyle = onSelectTextBgStyle,
+                onSelectTextFont = onSelectTextFont,
+                onSelectBrushType = onSelectBrushType,
+                onSelectBrushColor = onSelectBrushColor,
+            )
         }
     }
 }
 
 @Composable
+private fun StudioActiveToolPanel(
+    uiState: StudioUiState,
+    fontProvider: FontProvider,
+    onAddNewText: () -> Unit,
+    onSelectTextColor: (Int) -> Unit,
+    onSelectTextBgStyle: (TextBgStyle) -> Unit,
+    onSelectTextFont: (TextFontOption) -> Unit,
+    onSelectBrushType: (BrushType) -> Unit,
+    onSelectBrushColor: (Int) -> Unit,
+) {
+    when (uiState.activeTool) {
+        ActiveAnnotationTool.TEXT ->
+            TextToolControlPanel(
+                uiState = uiState,
+                fontProvider = fontProvider,
+                onAddNewText = onAddNewText,
+                onSelectTextColor = onSelectTextColor,
+                onSelectTextBgStyle = onSelectTextBgStyle,
+                onSelectTextFont = onSelectTextFont,
+            )
+
+        ActiveAnnotationTool.SKETCH ->
+            SketchToolControlPanel(
+                uiState = uiState,
+                onSelectBrushType = onSelectBrushType,
+                onSelectBrushColor = onSelectBrushColor,
+            )
+
+        ActiveAnnotationTool.NONE -> Unit
+    }
+}
+
+/** Compact `Text | Sketch` capsule: Text activates in ShutterAmber, Sketch in StudioCyan. */
+@Composable
 private fun StudioModeTabBar(
     activeTool: ActiveAnnotationTool,
     isSaving: Boolean,
-    compact: Boolean,
     onSelectTool: (ActiveAnnotationTool) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
+    val capsule = RoundedCornerShape(50)
     Row(
         modifier =
-            Modifier
-                .fillMaxWidth()
-                .widthIn(max = 460.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(ObsidianElevated)
-                .padding(4.dp),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier
+                .clip(capsule)
+                .background(ObsidianSurfaceVariant, capsule)
+                .border(1.dp, HairlineBorder, capsule)
+                .padding(4.dp)
+                .selectableGroup(),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val isTextActive = activeTool == ActiveAnnotationTool.TEXT
-        val isSketchActive = activeTool == ActiveAnnotationTool.SKETCH
+        StudioModeTab(
+            label = stringResource(R.string.studio_mode_text_short),
+            icon = Icons.Default.TextFields,
+            selected = activeTool == ActiveAnnotationTool.TEXT,
+            enabled = !isSaving,
+            activeContainer = ShutterAmber,
+            activeContent = OnShutterAmber,
+            testTag = "mode_tab_text",
+            onClick = { onSelectTool(ActiveAnnotationTool.TEXT) },
+        )
+        StudioModeTab(
+            label = stringResource(R.string.studio_mode_sketch_short),
+            icon = Icons.Default.Brush,
+            selected = activeTool == ActiveAnnotationTool.SKETCH,
+            enabled = !isSaving,
+            activeContainer = StudioCyan,
+            activeContent = OnStudioCyan,
+            testTag = "mode_tab_sketch",
+            onClick = { onSelectTool(ActiveAnnotationTool.SKETCH) },
+        )
+    }
+}
 
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isTextActive) ShutterAmber else Color.Transparent)
-                    .clickable(
-                        enabled = !isSaving,
-                        role = Role.Tab,
-                        onClick = { onSelectTool(ActiveAnnotationTool.TEXT) },
-                    ).testTag("mode_tab_text"),
-            contentAlignment = Alignment.Center,
+@Composable
+private fun RowScope.StudioModeTab(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    enabled: Boolean,
+    activeContainer: Color,
+    activeContent: Color,
+    testTag: String,
+    onClick: () -> Unit,
+) {
+    val pill = RoundedCornerShape(50)
+    val baseContent = if (selected) activeContent else TextSecondaryDark
+    val contentColor = if (enabled) baseContent else baseContent.copy(alpha = 0.38f)
+    Box(
+        modifier =
+            Modifier
+                .weight(1f)
+                .heightIn(min = 48.dp)
+                .clip(pill)
+                .background(if (selected) activeContainer else Color.Transparent, pill)
+                .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
+                .testTag(testTag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 8.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-                modifier = Modifier.padding(horizontal = if (compact) 6.dp else 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.TextFields,
-                    contentDescription = null,
-                    tint = if (isTextActive) Color(0xFF140B00) else Color.White,
-                    modifier = Modifier.size(if (compact) 16.dp else 20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.studio_mode_direct_text),
-                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
-                    color = if (isTextActive) Color(0xFF140B00) else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-
-        Box(
-            modifier =
-                Modifier
-                    .weight(1f)
-                    .heightIn(min = 48.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSketchActive) StudioCyan else Color.Transparent)
-                    .clickable(
-                        enabled = !isSaving,
-                        role = Role.Tab,
-                        onClick = { onSelectTool(ActiveAnnotationTool.SKETCH) },
-                    ).testTag("mode_tab_sketch"),
-            contentAlignment = Alignment.Center,
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-                modifier = Modifier.padding(horizontal = if (compact) 6.dp else 8.dp),
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Brush,
-                    contentDescription = null,
-                    tint = if (isSketchActive) Color(0xFF001E2C) else Color.White,
-                    modifier = Modifier.size(if (compact) 16.dp else 20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.studio_mode_freehand_sketch),
-                    style = if (compact) MaterialTheme.typography.labelSmall else MaterialTheme.typography.labelLarge,
-                    color = if (isSketchActive) Color(0xFF001E2C) else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

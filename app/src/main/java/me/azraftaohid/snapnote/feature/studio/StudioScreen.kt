@@ -326,6 +326,9 @@ fun StudioScreen(
                         onCompleteTextDrag = onCompleteTextDrag,
                         onCancelTextDrag = onCancelTextDrag,
                         onAddSketchStroke = onAddSketchStroke,
+                        onChangeTextSize = onChangeTextSize,
+                        onTextSizeChangeFinished = onTextSizeChangeFinished,
+                        onChangeBrushWidth = onChangeBrushWidth,
                         onDismissSavedBanner = onDismissSavedBanner,
                         modifier =
                             Modifier
@@ -347,11 +350,8 @@ fun StudioScreen(
                         onSelectTextColor = onSelectTextColor,
                         onSelectTextBgStyle = onSelectTextBgStyle,
                         onSelectTextFont = onSelectTextFont,
-                        onChangeTextSize = onChangeTextSize,
-                        onTextSizeChangeFinished = onTextSizeChangeFinished,
                         onSelectBrushType = onSelectBrushType,
                         onSelectBrushColor = onSelectBrushColor,
-                        onChangeBrushWidth = onChangeBrushWidth,
                     )
                 }
             } else {
@@ -374,6 +374,9 @@ fun StudioScreen(
                     onCompleteTextDrag = onCompleteTextDrag,
                     onCancelTextDrag = onCancelTextDrag,
                     onAddSketchStroke = onAddSketchStroke,
+                    onChangeTextSize = onChangeTextSize,
+                    onTextSizeChangeFinished = onTextSizeChangeFinished,
+                    onChangeBrushWidth = onChangeBrushWidth,
                     onDismissSavedBanner = onDismissSavedBanner,
                     modifier =
                         Modifier
@@ -395,11 +398,8 @@ fun StudioScreen(
                     onSelectTextColor = onSelectTextColor,
                     onSelectTextBgStyle = onSelectTextBgStyle,
                     onSelectTextFont = onSelectTextFont,
-                    onChangeTextSize = onChangeTextSize,
-                    onTextSizeChangeFinished = onTextSizeChangeFinished,
                     onSelectBrushType = onSelectBrushType,
                     onSelectBrushColor = onSelectBrushColor,
-                    onChangeBrushWidth = onChangeBrushWidth,
                 )
             }
         }

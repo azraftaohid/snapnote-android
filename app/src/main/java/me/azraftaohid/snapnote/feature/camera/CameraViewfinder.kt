@@ -5,6 +5,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +22,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -30,7 +31,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
-import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import kotlin.math.roundToInt
 
@@ -119,7 +119,7 @@ internal fun BoxScope.ViewfinderFrame(
         if (focusTapOffset != null) {
             val baseSizeDp = 64.dp
             val ringSizePx = with(density) { (baseSizeDp * focusRingScale).toPx() }
-            Box(
+            FocusCornerBrackets(
                 modifier =
                     Modifier
                         .align(Alignment.TopStart)
@@ -129,18 +129,8 @@ internal fun BoxScope.ViewfinderFrame(
                                 y = (focusTapOffset.y - ringSizePx / 2f).roundToInt(),
                             )
                         }.size(baseSizeDp * focusRingScale)
-                        .border(2.dp, ShutterAmber, CircleShape)
                         .testTag("focus_reticle_ring"),
-                contentAlignment = Alignment.Center,
-            ) {
-                Box(
-                    modifier =
-                        Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(ShutterAmber),
-                )
-            }
+            )
         }
 
         AnimatedVisibility(
@@ -155,6 +145,32 @@ internal fun BoxScope.ViewfinderFrame(
                         .fillMaxSize()
                         .background(Color.White.copy(alpha = 0.85f)),
             )
+        }
+    }
+}
+
+/** Crisp minimal corner brackets shown only on tap-to-focus (no persistent reticle). */
+@Composable
+private fun FocusCornerBrackets(modifier: Modifier = Modifier) {
+    Canvas(modifier = modifier) {
+        val stroke = 1.5.dp.toPx()
+        val arm = size.minDimension * 0.28f
+        val inset = stroke / 2f
+        val left = inset
+        val top = inset
+        val right = size.width - inset
+        val bottom = size.height - inset
+        val color = Color.White.copy(alpha = 0.92f)
+        val corners =
+            listOf(
+                Triple(Offset(left, top), 1f, 1f),
+                Triple(Offset(right, top), -1f, 1f),
+                Triple(Offset(left, bottom), 1f, -1f),
+                Triple(Offset(right, bottom), -1f, -1f),
+            )
+        for ((corner, dx, dy) in corners) {
+            drawLine(color, corner, Offset(corner.x + dx * arm, corner.y), stroke, StrokeCap.Round)
+            drawLine(color, corner, Offset(corner.x, corner.y + dy * arm), stroke, StrokeCap.Round)
         }
     }
 }

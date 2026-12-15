@@ -18,8 +18,16 @@ import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.GridView
+import androidx.compose.material.icons.filled.ViewAgenda
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Snackbar
@@ -48,6 +56,7 @@ import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioCircleIconButton
 import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import java.io.File
@@ -62,6 +71,7 @@ fun CapturesRoute(
     shareIntentFactory: ShareIntentFactory,
     onNavigateBack: () -> Unit,
     onOpenStudio: (draftId: String, snapId: String) -> Unit,
+    gridState: LazyGridState = rememberLazyGridState(),
     viewModel: CapturesViewModel = hiltViewModel(),
 ) {
     val context = LocalContext.current
@@ -102,6 +112,7 @@ fun CapturesRoute(
     CapturesScreen(
         uiState = uiState,
         listState = listState,
+        gridState = gridState,
         onNavigateBack = {
             viewModel.onScreenClosed()
             onNavigateBack()
@@ -112,6 +123,8 @@ fun CapturesRoute(
         onUndoDelete = viewModel::onUndoDelete,
         onCommitDelete = viewModel::onCommitDelete,
         onSnackbarHandled = viewModel::onSnackbarHandled,
+        onSelectFilter = viewModel::onSelectFilter,
+        onToggleViewMode = viewModel::onToggleViewMode,
     )
 }
 
@@ -119,6 +132,7 @@ fun CapturesRoute(
 fun CapturesScreen(
     uiState: CapturesUiState,
     listState: LazyListState,
+    gridState: LazyGridState,
     onNavigateBack: () -> Unit,
     onOpenInEditor: (String) -> Unit,
     onShareSnap: (String) -> Unit,
@@ -126,6 +140,8 @@ fun CapturesScreen(
     onUndoDelete: () -> Unit,
     onCommitDelete: () -> Unit,
     onSnackbarHandled: () -> Unit,
+    onSelectFilter: (CapturesFilter) -> Unit,
+    onToggleViewMode: () -> Unit,
 ) {
     val undoSnackbarHostState = remember { SnackbarHostState() }
     val errorSnackbarHostState = remember { SnackbarHostState() }
@@ -181,11 +197,12 @@ fun CapturesScreen(
             .asPaddingValues()
     val layoutDirection = LocalLayoutDirection.current
 
+    val totalCount = uiState.totalVisibleCount
     val headerSubtitle =
-        if (visibleSnaps.isEmpty()) {
+        if (totalCount == 0) {
             stringResource(R.string.captures_count_empty)
         } else {
-            pluralStringResource(R.plurals.captures_count_subtitle, visibleSnaps.size, visibleSnaps.size)
+            pluralStringResource(R.plurals.captures_count_subtitle, totalCount, totalCount)
         }
 
     Scaffold(
@@ -199,6 +216,18 @@ fun CapturesScreen(
                 backButtonTestTag = "recent_captures_back_button",
                 onNavigateBack = onNavigateBack,
                 modifier = Modifier.testTag("recent_captures_header"),
+                trailingContent = {
+                    val isGrid = uiState.viewMode == CapturesViewMode.GRID
+                    StudioCircleIconButton(
+                        icon = if (isGrid) Icons.Default.ViewAgenda else Icons.Default.GridView,
+                        contentDescription =
+                            stringResource(
+                                if (isGrid) R.string.captures_view_list_cd else R.string.captures_view_grid_cd,
+                            ),
+                        testTag = "captures_view_mode_toggle",
+                        onClick = onToggleViewMode,
+                    )
+                },
             )
         },
         snackbarHost = {
@@ -233,7 +262,7 @@ fun CapturesScreen(
         },
     ) { innerPadding ->
         when {
-            !uiState.isSnapsLoaded && visibleSnaps.isEmpty() -> {
+            !uiState.isSnapsLoaded && totalCount == 0 -> {
                 Box(
                     modifier =
                         Modifier
@@ -248,7 +277,7 @@ fun CapturesScreen(
                 }
             }
 
-            visibleSnaps.isEmpty() -> {
+            totalCount == 0 -> {
                 CapturesEmptyState(
                     innerTopPadding = innerPadding.calculateTopPadding(),
                     navAndHorizontalCutout = navAndHorizontalCutout,
@@ -257,38 +286,131 @@ fun CapturesScreen(
             }
 
             else -> {
-                LazyColumn(
-                    state = listState,
+                Column(
                     modifier =
                         Modifier
                             .fillMaxSize()
-                            .padding(top = innerPadding.calculateTopPadding())
-                            .testTag("recent_captures_list"),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding =
-                        PaddingValues(
-                            start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 16.dp,
-                            end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 16.dp,
-                            top = 10.dp,
-                            bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
-                        ),
+                            .padding(top = innerPadding.calculateTopPadding()),
                 ) {
-                    items(visibleSnaps, key = { it.id }) { item ->
-                        CaptureSnapCard(
-                            item = item,
-                            isOpening = uiState.openingSnapId == item.id,
-                            onOpenInEditor = { onOpenInEditor(item.id) },
-                            onShare = { onShareSnap(item.id) },
-                            onDelete = { onRequestDeleteSnap(item.id) },
-                            modifier =
-                                Modifier
-                                    .widthIn(max = 640.dp)
-                                    .fillMaxWidth(),
-                        )
+                    CapturesFilterBar(
+                        selectedFilter = uiState.selectedFilter,
+                        onSelectFilter = onSelectFilter,
+                        horizontalInsets = navAndHorizontalCutout,
+                    )
+                    when {
+                        visibleSnaps.isEmpty() ->
+                            CapturesFilterEmptyState(
+                                navAndHorizontalCutout = navAndHorizontalCutout,
+                                onShowAll = { onSelectFilter(CapturesFilter.ALL) },
+                            )
+
+                        uiState.viewMode == CapturesViewMode.GRID ->
+                            CapturesGrid(
+                                snaps = visibleSnaps,
+                                openingSnapId = uiState.openingSnapId,
+                                gridState = gridState,
+                                navAndHorizontalCutout = navAndHorizontalCutout,
+                                onOpenInEditor = onOpenInEditor,
+                                onShareSnap = onShareSnap,
+                                onRequestDeleteSnap = onRequestDeleteSnap,
+                            )
+
+                        else ->
+                            CapturesList(
+                                snaps = visibleSnaps,
+                                openingSnapId = uiState.openingSnapId,
+                                listState = listState,
+                                navAndHorizontalCutout = navAndHorizontalCutout,
+                                onOpenInEditor = onOpenInEditor,
+                                onShareSnap = onShareSnap,
+                                onRequestDeleteSnap = onRequestDeleteSnap,
+                            )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CapturesGrid(
+    snaps: List<CaptureCardUiModel>,
+    openingSnapId: String?,
+    gridState: LazyGridState,
+    navAndHorizontalCutout: PaddingValues,
+    onOpenInEditor: (String) -> Unit,
+    onShareSnap: (String) -> Unit,
+    onRequestDeleteSnap: (String) -> Unit,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(minSize = 156.dp),
+        state = gridState,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .testTag("recent_captures_list"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding =
+            PaddingValues(
+                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 16.dp,
+                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 16.dp,
+                top = 6.dp,
+                bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
+            ),
+    ) {
+        items(snaps, key = { it.id }) { item ->
+            CaptureGridCard(
+                item = item,
+                isOpening = openingSnapId == item.id,
+                onOpenInEditor = { onOpenInEditor(item.id) },
+                onShare = { onShareSnap(item.id) },
+                onDelete = { onRequestDeleteSnap(item.id) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CapturesList(
+    snaps: List<CaptureCardUiModel>,
+    openingSnapId: String?,
+    listState: LazyListState,
+    navAndHorizontalCutout: PaddingValues,
+    onOpenInEditor: (String) -> Unit,
+    onShareSnap: (String) -> Unit,
+    onRequestDeleteSnap: (String) -> Unit,
+) {
+    val layoutDirection = LocalLayoutDirection.current
+    LazyColumn(
+        state = listState,
+        modifier =
+            Modifier
+                .fillMaxSize()
+                .testTag("recent_captures_list"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding =
+            PaddingValues(
+                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 16.dp,
+                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 16.dp,
+                top = 6.dp,
+                bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
+            ),
+    ) {
+        items(snaps, key = { it.id }) { item ->
+            CaptureSnapCard(
+                item = item,
+                isOpening = openingSnapId == item.id,
+                onOpenInEditor = { onOpenInEditor(item.id) },
+                onShare = { onShareSnap(item.id) },
+                onDelete = { onRequestDeleteSnap(item.id) },
+                modifier =
+                    Modifier
+                        .widthIn(max = 640.dp)
+                        .fillMaxWidth(),
+            )
         }
     }
 }

@@ -14,11 +14,14 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onParent
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -38,6 +41,11 @@ import me.azraftaohid.snapnote.core.data.backup.BackupScope
 import me.azraftaohid.snapnote.core.data.backup.FakeBackupRepository
 import me.azraftaohid.snapnote.core.data.backup.ImportPreview
 import me.azraftaohid.snapnote.core.model.AnnotationDoc
+import me.azraftaohid.snapnote.core.model.BrushType
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
+import me.azraftaohid.snapnote.core.model.SnapNoteSettings
+import me.azraftaohid.snapnote.core.model.TextBgStyle
+import me.azraftaohid.snapnote.core.model.TextFontOption
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -48,6 +56,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import javax.inject.Inject
+import kotlin.math.roundToInt
 
 @HiltAndroidTest
 @RunWith(RobolectricTestRunner::class)
@@ -161,7 +170,11 @@ class SettingsScreenTest {
 
         val list = composeTestRule.onNodeWithTag("settings_list")
 
-        // Filter chips and color swatches meet 48dp targets & localized swatch labels
+        // Filter chips and color swatches meet 48dp targets & localized swatch labels.
+        // performScrollToNode only scrolls a composed node's *nearest* scrollable parent (the pill
+        // row's horizontal scroll), so first bring the Text Defaults rows into the list viewport.
+        list.performScrollToNode(hasTestTag("setting_text_size_slider"))
+        composeTestRule.waitForIdle()
         list.performScrollToNode(hasTestTag("setting_text_bg_translucent_pill"))
         composeTestRule.waitForIdle()
         composeTestRule
@@ -202,6 +215,211 @@ class SettingsScreenTest {
         composeTestRule
             .onNodeWithTag("reset_settings_button")
             .assertTouchSizeAtLeast(48.dp)
+    }
+
+    private fun setHoistedSettingsContent(
+        uiState: () -> SettingsUiState,
+        onSelectPostCaptureBehavior: (PostCaptureBehavior) -> Unit = {},
+        onChangeDefaultBrushWidth: (Float) -> Unit = {},
+    ) {
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme {
+                    SettingsScreen(
+                        uiState = uiState(),
+                        onNavigateBack = {},
+                        onSelectPostCaptureBehavior = onSelectPostCaptureBehavior,
+                        onToggleAutoKeyboard = {},
+                        onSelectDefaultTextBg = {},
+                        onSelectDefaultTextFont = {},
+                        onChangeDefaultTextSize = {},
+                        onSelectDefaultTextColor = {},
+                        onSelectDefaultBrushType = {},
+                        onSelectDefaultBrushColor = {},
+                        onChangeDefaultBrushWidth = onChangeDefaultBrushWidth,
+                        onSelectCameraAspectRatio = {},
+                        onToggleTimestamp = {},
+                        onToggleGrid = {},
+                        onToggleHaptics = {},
+                        onToggleWorkflowHints = {},
+                        onResetDefaults = {},
+                        onClearAllSnaps = {},
+                        onSnackbarHandled = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+    }
+
+    private fun SemanticsNodeInteraction.heightDp(): Float {
+        val node = fetchSemanticsNode()
+        return with(node.layoutInfo.density) {
+            node.size.height
+                .toDp()
+                .value
+        }
+    }
+
+    @Test
+    fun afterCaptureSegmentedControl_isRadioGroupWith48dpTargets_andCaptionFollowsSelection() {
+        var uiState by mutableStateOf(SettingsUiState())
+        setHoistedSettingsContent(
+            uiState = { uiState },
+            onSelectPostCaptureBehavior = { behavior ->
+                uiState = uiState.copy(settings = uiState.settings.copy(postCaptureBehavior = behavior))
+            },
+        )
+
+        val tags =
+            listOf(
+                "setting_behavior_instant_text",
+                "setting_behavior_freehand_sketch",
+                "setting_behavior_ask_every_time",
+            )
+        tags.forEach { tag ->
+            composeTestRule
+                .onNodeWithTag(tag)
+                .assertIsDisplayed()
+                .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+                .assertTouchSizeAtLeast(48.dp)
+            composeTestRule
+                .onNodeWithTag(tag)
+                .onParent()
+                .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+        }
+
+        composeTestRule.onNodeWithTag("setting_behavior_instant_text").assertIsSelected()
+        composeTestRule
+            .onNodeWithTag("setting_behavior_description")
+            .assertTextEquals("Open text input and keyboard right after capture.")
+
+        composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("setting_behavior_freehand_sketch").assertIsSelected()
+        composeTestRule.onNodeWithTag("setting_behavior_instant_text").assertIsNotSelected()
+        composeTestRule
+            .onNodeWithTag("setting_behavior_description")
+            .assertTextEquals("Start drawing immediately on the captured photo.")
+
+        composeTestRule.onNodeWithTag("setting_behavior_ask_every_time").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("setting_behavior_ask_every_time").assertIsSelected()
+        composeTestRule
+            .onNodeWithTag("setting_behavior_description")
+            .assertTextEquals("Choose Text or Sketch manually after capture.")
+    }
+
+    @Test
+    fun textLivePreview_rendersDefaultsAndUpdatesWhenDefaultsChange_withoutClippingAtMaxSize() {
+        var uiState by mutableStateOf(SettingsUiState())
+        setHoistedSettingsContent(uiState = { uiState })
+
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("settings_text_live_preview"))
+        composeTestRule.waitForIdle()
+
+        val preview = composeTestRule.onNodeWithTag("settings_text_live_preview")
+        preview
+            .assertIsDisplayed()
+            .assertTextEquals("Sample note · 24sp")
+            .assertContentDescriptionEquals("Text preview: Glass Pill, Grotesk, White, 24 sp")
+        val bannerHeight = preview.heightDp()
+        assertTrue("Text preview height $bannerHeight must be within 76..84dp", bannerHeight in 76f..84f)
+        val badge = composeTestRule.onNodeWithTag("settings_text_live_preview_badge", useUnmergedTree = true)
+
+        uiState =
+            uiState.copy(
+                settings =
+                    uiState.settings.copy(
+                        defaultTextBgStyle = TextBgStyle.SOLID_BANNER,
+                        defaultTextFont = TextFontOption.MARKER_HAND,
+                        defaultTextColorArgb = 0xFF38BDF8.toInt(),
+                        defaultTextSizeSp = SnapNoteSettings.MAX_TEXT_SIZE_SP,
+                    ),
+            )
+        composeTestRule.waitForIdle()
+
+        preview
+            .assertTextEquals("Sample note · 48sp")
+            .assertContentDescriptionEquals("Text preview: Solid Tag, Marker, Cyan, 48 sp")
+
+        // The max-size badge stays entirely inside the banner. Legacy-graphics text metrics don't scale,
+        // so growth and per-font horizontal fit are covered with native graphics in SettingsNativeLayoutTest.
+        val bannerNode = preview.fetchSemanticsNode()
+        val badgeNode = badge.fetchSemanticsNode()
+        val bannerTop = bannerNode.positionInRoot.y
+        val bannerLeft = bannerNode.positionInRoot.x
+        val badgeTop = badgeNode.positionInRoot.y
+        val badgeLeft = badgeNode.positionInRoot.x
+        assertTrue("Badge top $badgeTop above banner $bannerTop", badgeTop >= bannerTop)
+        assertTrue(
+            "Badge bottom overflows banner",
+            badgeTop + badgeNode.size.height <= bannerTop + bannerNode.size.height,
+        )
+        assertTrue("Badge left $badgeLeft before banner $bannerLeft", badgeLeft >= bannerLeft)
+        assertTrue(
+            "Badge right overflows banner",
+            badgeLeft + badgeNode.size.width <= bannerLeft + bannerNode.size.width,
+        )
+    }
+
+    @Test
+    fun sketchLivePreview_rendersDefaultsAndUpdatesLiveWithBrushTypeColorAndSliderDrag() {
+        var uiState by mutableStateOf(SettingsUiState())
+        var persistedBrushWidthWrites = 0
+        setHoistedSettingsContent(
+            uiState = { uiState },
+            onChangeDefaultBrushWidth = { persistedBrushWidthWrites++ },
+        )
+
+        val list = composeTestRule.onNodeWithTag("settings_list")
+        list.performScrollToNode(hasTestTag("settings_sketch_live_preview"))
+        composeTestRule.waitForIdle()
+
+        val preview = composeTestRule.onNodeWithTag("settings_sketch_live_preview")
+        preview
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("Brush preview: Ink Pen, Amber, 6 dp")
+        val stripHeight = preview.heightDp()
+        assertTrue("Sketch preview height $stripHeight must be 68dp", stripHeight in 67.5f..68.5f)
+
+        uiState =
+            uiState.copy(
+                settings =
+                    uiState.settings.copy(
+                        defaultBrushType = BrushType.NEON_GLOW,
+                        defaultBrushColorArgb = 0xFF38BDF8.toInt(),
+                    ),
+            )
+        composeTestRule.waitForIdle()
+        preview.assertContentDescriptionEquals("Brush preview: Neon Glow, Cyan, 6 dp")
+
+        uiState = uiState.copy(settings = uiState.settings.copy(defaultBrushType = BrushType.ARROW_CALLOUT))
+        composeTestRule.waitForIdle()
+        preview.assertContentDescriptionEquals("Brush preview: Arrow, Cyan, 6 dp")
+
+        // Preview tracks the slider while dragging, before anything is persisted.
+        list.performScrollToNode(hasTestTag("setting_brush_width_slider"))
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("setting_brush_width_slider").performTouchInput {
+            down(center)
+            moveTo(Offset(right * 0.75f, centerY))
+            moveTo(Offset(right, centerY))
+        }
+        composeTestRule.waitForIdle()
+        // Same lazy item as the slider, so the preview is still composed while the finger is down.
+        val draggedWidth =
+            composeTestRule
+                .onNodeWithTag("setting_brush_width_slider")
+                .fetchSemanticsNode()
+                .config[SemanticsProperties.ProgressBarRangeInfo]
+                .current
+                .roundToInt()
+        assertTrue("Expected a wider brush after dragging right, was $draggedWidth", draggedWidth > 6)
+        preview.assertContentDescriptionEquals("Brush preview: Arrow, Cyan, $draggedWidth dp")
+        assertEquals(0, persistedBrushWidthWrites)
+        composeTestRule.onNodeWithTag("setting_brush_width_slider").performTouchInput { up() }
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

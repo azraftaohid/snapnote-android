@@ -230,6 +230,6 @@ class NavigationRecreateTest {
             assertTrue("Expected ColorDrawable window background, got $bg", bg is ColorDrawable)
             windowBgColor = (bg as ColorDrawable).color
         }
-        assertEquals(Color.parseColor("#0D0F14"), windowBgColor)
+        assertEquals(Color.parseColor("#0B0C0E"), windowBgColor)
     }
 }

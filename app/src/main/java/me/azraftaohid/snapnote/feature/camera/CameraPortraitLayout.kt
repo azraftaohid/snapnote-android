@@ -1,13 +1,13 @@
 package me.azraftaohid.snapnote.feature.camera
 
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
@@ -27,10 +27,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
-import androidx.compose.material.icons.filled.Collections
-import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
@@ -50,8 +46,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 
 @Composable
@@ -70,7 +71,7 @@ internal fun BoxScope.CameraPortraitLayout(
     snackbarHostState: SnackbarHostState,
     onPreviewViewAvailable: (PreviewView?) -> Unit,
     onTapFocus: (Offset) -> Unit,
-    onCyclePostCaptureMode: () -> Unit,
+    onSelectPostCaptureMode: (PostCaptureBehavior) -> Unit,
     onCycleAspectRatio: () -> Unit,
     onCycleFlashMode: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -123,7 +124,7 @@ internal fun BoxScope.CameraPortraitLayout(
         modifier =
             Modifier
                 .fillMaxWidth()
-                .height(230.dp)
+                .height(260.dp)
                 .align(Alignment.BottomCenter)
                 .background(
                     Brush.verticalGradient(
@@ -140,7 +141,7 @@ internal fun BoxScope.CameraPortraitLayout(
         compactVertical = false,
         hudContentRotation = hudContentRotation,
         modifier = Modifier.align(Alignment.TopCenter),
-        onCyclePostCaptureMode = onCyclePostCaptureMode,
+        onImportPhoto = onImportPhoto,
         onCycleAspectRatio = onCycleAspectRatio,
         onCycleFlashMode = onCycleFlashMode,
         onOpenSettings = onOpenSettings,
@@ -187,67 +188,32 @@ internal fun BoxScope.CameraPortraitLayout(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (settings.showWorkflowHints) {
-                    Surface(
-                        shape = RoundedCornerShape(50),
-                        color = Color(0xCC12151E),
-                        modifier =
-                            Modifier
-                                .padding(bottom = 12.dp)
-                                .testTag("camera_workflow_hint_pill"),
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier =
-                                    Modifier
-                                        .size(8.dp)
-                                        .clip(CircleShape)
-                                        .background(ShutterAmber),
-                            )
-                            Text(
-                                text =
-                                    stringResource(
-                                        when (settings.postCaptureBehavior) {
-                                            PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_hint_instant_text
-                                            PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_hint_freehand_sketch
-                                            PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_hint_ask_every_time
-                                        },
-                                    ),
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontSize = 12.sp,
-                                color = Color.White.copy(alpha = 0.92f),
-                            )
-                        }
-                    }
+                    WorkflowHintPill(
+                        postCaptureBehavior = settings.postCaptureBehavior,
+                        modifier = Modifier.padding(bottom = 8.dp),
+                    )
                 }
 
+                PostCaptureModeRail(
+                    selected = settings.postCaptureBehavior,
+                    onSelect = onSelectPostCaptureMode,
+                    modifier = Modifier.padding(bottom = 10.dp),
+                )
+
+                // Symmetrical 3-slot shutter deck: Recent snaps | Shutter | Flip lens.
                 Row(
                     modifier =
                         Modifier
                             .widthIn(max = 500.dp)
                             .fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        HudCircleIconButton(
-                            icon = Icons.Default.PhotoLibrary,
-                            contentDescription = stringResource(R.string.import_from_gallery),
-                            active = false,
-                            sizeDp = 54,
-                            enabled = !uiState.isBusy,
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        SnapsThumbnailButton(
+                            latestRenderFile = uiState.latestSnapRenderFile,
+                            savedSnapCount = uiState.savedSnapCount,
                             contentRotationDegrees = hudContentRotation,
-                            testTag = "import_photo_button",
-                            onClick = onImportPhoto,
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = stringResource(R.string.camera_action_import),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.8f),
+                            onClick = onOpenRecentCaptures,
                         )
                     }
 
@@ -259,43 +225,12 @@ internal fun BoxScope.CameraPortraitLayout(
                         onClick = { onShutterClick(viewportAspectRatio) },
                     )
 
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            HudCircleIconButton(
-                                icon = Icons.Default.Cameraswitch,
-                                contentDescription = stringResource(R.string.switch_camera),
-                                active = false,
-                                sizeDp = 54,
-                                enabled = uiState.canSwitchLens && !uiState.isBusy,
-                                contentRotationDegrees = hudContentRotation,
-                                testTag = "switch_camera_lens_button",
-                                onClick = onToggleLens,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.camera_action_flip),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.8f),
-                            )
-                        }
-
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            SnapsBadgedButton(
-                                savedSnapCount = uiState.savedSnapCount,
-                                sizeDp = 54,
-                                contentRotationDegrees = hudContentRotation,
-                                onClick = onOpenRecentCaptures,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = stringResource(R.string.camera_action_snaps),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = Color.White.copy(alpha = 0.8f),
-                            )
-                        }
+                    Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        FlipLensButton(
+                            enabled = uiState.canSwitchLens && !uiState.isBusy,
+                            contentRotationDegrees = hudContentRotation,
+                            onClick = onToggleLens,
+                        )
                     }
                 }
             }
@@ -327,34 +262,62 @@ internal fun BoxScope.CameraPortraitLayout(
 }
 
 @Composable
-internal fun SnapsBadgedButton(
-    savedSnapCount: Int,
-    sizeDp: Int,
-    contentRotationDegrees: Float = 0f,
+internal fun FlipLensButton(
+    enabled: Boolean,
+    contentRotationDegrees: Float,
     onClick: () -> Unit,
 ) {
-    BadgedBox(
-        badge = {
-            if (savedSnapCount > 0) {
-                Badge(
-                    containerColor = ShutterAmber,
-                    contentColor = Color.Black,
-                ) {
-                    Text("$savedSnapCount")
-                }
-            }
-        },
+    HudCircleIconButton(
+        icon = Icons.Default.Cameraswitch,
+        contentDescription = stringResource(R.string.switch_camera),
+        active = false,
+        sizeDp = DECK_SIDE_CONTROL_DP,
+        visualSizeDp = DECK_SIDE_CONTROL_DP,
+        containerColor = ObsidianSurfaceVariant,
+        enabled = enabled,
+        contentRotationDegrees = contentRotationDegrees,
+        testTag = "switch_camera_lens_button",
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun WorkflowHintPill(
+    postCaptureBehavior: PostCaptureBehavior,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = SurfaceScrim,
+        border = BorderStroke(1.dp, HairlineBorder),
+        modifier = modifier.testTag("camera_workflow_hint_pill"),
     ) {
-        HudCircleIconButton(
-            icon = Icons.Default.Collections,
-            contentDescription = stringResource(R.string.open_gallery_drawer),
-            active = false,
-            sizeDp = sizeDp,
-            highlightBorder = savedSnapCount > 0,
-            contentRotationDegrees = contentRotationDegrees,
-            testTag = "open_recent_snaps_button",
-            onClick = onClick,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Box(
+                modifier =
+                    Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(postCaptureBehavior.accentColor()),
+            )
+            Text(
+                text =
+                    stringResource(
+                        when (postCaptureBehavior) {
+                            PostCaptureBehavior.INSTANT_TEXT -> R.string.camera_hint_instant_text
+                            PostCaptureBehavior.FREEHAND_SKETCH -> R.string.camera_hint_freehand_sketch
+                            PostCaptureBehavior.ASK_EVERY_TIME -> R.string.camera_hint_ask_every_time
+                        },
+                    ),
+                style = MaterialTheme.typography.bodyMedium,
+                fontSize = 12.sp,
+                color = TextSecondaryDark,
+            )
+        }
     }
 }
 
@@ -393,7 +356,7 @@ internal fun CameraSnackbarHost(
         Snackbar(
             snackbarData = data,
             containerColor = ObsidianElevated,
-            contentColor = Color.White,
+            contentColor = TextPrimaryDark,
             actionColor = ShutterAmber,
             shape = RoundedCornerShape(14.dp),
         )

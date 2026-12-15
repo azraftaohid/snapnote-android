@@ -28,6 +28,17 @@ data class CapturesOpenStudioEvent(
     val snapId: String,
 )
 
+enum class CapturesFilter {
+    ALL,
+    TEXT,
+    SKETCH,
+}
+
+enum class CapturesViewMode {
+    GRID,
+    LIST,
+}
+
 enum class CapturesSnackbarEvent {
     OPEN_SNAP_FAILED,
     SHARE_FAILED,
@@ -42,10 +53,25 @@ data class CapturesUiState(
     val snackbarEvent: CapturesSnackbarEvent? = null,
     val pendingShareRequest: CapturesShareRequest? = null,
     val pendingOpenStudio: CapturesOpenStudioEvent? = null,
+    val selectedFilter: CapturesFilter = CapturesFilter.ALL,
+    val viewMode: CapturesViewMode = CapturesViewMode.GRID,
 ) {
-    val visibleSnaps: List<CaptureCardUiModel>
+    /** Snaps that are not pending deletion, before [selectedFilter] is applied. */
+    private val nonDeletedSnaps: List<CaptureCardUiModel>
         get() {
             val pendingId = pendingDelete?.snapId ?: return snaps
             return snaps.filterNot { it.id == pendingId }
         }
+
+    /** Count of saved snaps (excluding a pending delete) regardless of the active filter. */
+    val totalVisibleCount: Int
+        get() = nonDeletedSnaps.size
+
+    val visibleSnaps: List<CaptureCardUiModel>
+        get() =
+            when (selectedFilter) {
+                CapturesFilter.ALL -> nonDeletedSnaps
+                CapturesFilter.TEXT -> nonDeletedSnaps.filter { it.textLayerCount > 0 }
+                CapturesFilter.SKETCH -> nonDeletedSnaps.filter { it.strokeCount > 0 }
+            }
 }

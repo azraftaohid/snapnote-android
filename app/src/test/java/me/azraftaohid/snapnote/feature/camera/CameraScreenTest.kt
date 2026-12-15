@@ -6,14 +6,17 @@ import android.os.Looper
 import android.view.Surface
 import androidx.activity.compose.setContent
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -27,12 +30,14 @@ import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import me.azraftaohid.snapnote.MainActivity
 import me.azraftaohid.snapnote.core.data.SettingsRepository
 import me.azraftaohid.snapnote.core.data.SnapRepository
 import me.azraftaohid.snapnote.core.designsystem.SnapNoteTheme
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
+import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import me.azraftaohid.snapnote.core.model.SnapNoteSettings
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -45,6 +50,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.io.File
 import javax.inject.Inject
 
 @HiltAndroidTest
@@ -109,7 +115,9 @@ class CameraScreenTest {
 
         val tags =
             listOf(
-                "post_capture_mode_pill",
+                "post_capture_mode_instant_text",
+                "post_capture_mode_freehand_sketch",
+                "post_capture_mode_ask_every_time",
                 "toggle_aspect_ratio_button",
                 "toggle_flash_button",
                 "open_settings_button",
@@ -126,6 +134,16 @@ class CameraScreenTest {
                 .assertIsDisplayed()
                 .assertTouchSizeAtLeast(48.dp)
         }
+
+        // Icon-only deck controls keep their TalkBack labels now that the tiny captions are gone.
+        composeTestRule.onNodeWithTag("import_photo_button").assertContentDescriptionEquals("Import Photo")
+        composeTestRule.onNodeWithTag("switch_camera_lens_button").assertContentDescriptionEquals("Switch Camera Lens")
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assertContentDescriptionEquals("Recent Captures")
+            .assertHasClickAction()
+        composeTestRule.onNodeWithText("Flip").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Snaps").assertDoesNotExist()
 
         // Shutter retains contentDescription and adds stateDescription while capturing
         val gate = CompletableDeferred<Unit>()
@@ -250,6 +268,7 @@ class CameraScreenTest {
                         onCapturePhoto = { _, _ -> },
                         onImportPhoto = {},
                         onOpenSettings = {},
+                        onSelectPostCaptureMode = {},
                         onCyclePostCaptureMode = {},
                         onOpenRecentCaptures = {},
                         onSnackbarHandled = {},
@@ -299,6 +318,7 @@ class CameraScreenTest {
                 "import_photo_button",
                 "switch_camera_lens_button",
                 "open_recent_snaps_button",
+                "post_capture_mode_rail",
             )
         val rotatedContentTags =
             listOf(
@@ -314,7 +334,7 @@ class CameraScreenTest {
             )
         val unrotatedPillTags =
             listOf(
-                "post_capture_mode_pill",
+                "post_capture_mode_rail",
                 "camera_workflow_hint_pill",
             )
 
@@ -351,6 +371,7 @@ class CameraScreenTest {
                             onCapturePhoto = onCapture,
                             onImportPhoto = {},
                             onOpenSettings = {},
+                            onSelectPostCaptureMode = {},
                             onCyclePostCaptureMode = {},
                             onOpenRecentCaptures = {},
                             onSnackbarHandled = {},
@@ -395,6 +416,182 @@ class CameraScreenTest {
         composeTestRule.onNodeWithTag("capture_shutter_button").performClick()
         composeTestRule.waitForIdle()
         assertEquals(orientation90, capturedOrientation)
+    }
+
+    @Test
+    fun postCaptureModeRail_selectsModeDirectly_andPersistsAcrossRecreate() {
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("post_capture_mode_rail").assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("post_capture_mode_instant_text")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.RadioButton))
+            .assertIsSelected()
+        composeTestRule.onNodeWithTag("post_capture_mode_freehand_sketch").assertIsNotSelected()
+        composeTestRule.onNodeWithTag("post_capture_mode_ask_every_time").assertIsNotSelected()
+
+        composeTestRule.onNodeWithTag("post_capture_mode_freehand_sketch").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runBlocking { settingsRepository.settings.first().postCaptureBehavior } ==
+                PostCaptureBehavior.FREEHAND_SKETCH
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("post_capture_mode_freehand_sketch").assertIsSelected()
+        composeTestRule.onNodeWithTag("post_capture_mode_instant_text").assertIsNotSelected()
+
+        composeTestRule.onNodeWithTag("post_capture_mode_ask_every_time").performClick()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runBlocking { settingsRepository.settings.first().postCaptureBehavior } ==
+                PostCaptureBehavior.ASK_EVERY_TIME
+        }
+
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            runCatching {
+                composeTestRule.onNodeWithTag("post_capture_mode_ask_every_time").assertIsSelected()
+                true
+            }.getOrDefault(false)
+        }
+        composeTestRule.onNodeWithTag("post_capture_mode_freehand_sketch").assertIsNotSelected()
+    }
+
+    @Test
+    fun postCaptureModeRail_forwardsDirectSelectionForEachOption() {
+        val selections = mutableListOf<PostCaptureBehavior>()
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                SnapNoteTheme {
+                    CameraScreen(
+                        uiState =
+                            CameraUiState(
+                                settings = SnapNoteSettings(postCaptureBehavior = PostCaptureBehavior.FREEHAND_SKETCH),
+                                permissionStatus = CameraPermissionStatus.GRANTED,
+                                bindState = CameraBindState.Bound,
+                            ),
+                        onPreviewViewAvailable = {},
+                        onRequestPermission = {},
+                        onOpenAppSettings = {},
+                        onRetryBind = {},
+                        onToggleLens = {},
+                        onCycleFlashMode = {},
+                        onCycleAspectRatio = {},
+                        onSelectZoom = {},
+                        onTapToFocus = { _, _ -> },
+                        onCapturePhoto = { _, _ -> },
+                        onImportPhoto = {},
+                        onOpenSettings = {},
+                        onSelectPostCaptureMode = { selections += it },
+                        onCyclePostCaptureMode = { error("Portrait must select modes directly, not cycle") },
+                        onOpenRecentCaptures = {},
+                        onSnackbarHandled = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("post_capture_mode_freehand_sketch").assertIsSelected()
+        composeTestRule.onNodeWithTag("post_capture_mode_ask_every_time").performClick()
+        composeTestRule.onNodeWithTag("post_capture_mode_instant_text").performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(listOf(PostCaptureBehavior.ASK_EVERY_TIME, PostCaptureBehavior.INSTANT_TEXT), selections)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun narrowViewport_collapsesImportToIconCircle_andTopHudControlsDoNotOverlap() {
+        composeTestRule.activityRule.scenario.recreate()
+        composeTestRule.waitForIdle()
+        composeTestRule.waitUntil(timeoutMillis = 5_000) {
+            Shadows.shadowOf(Looper.getMainLooper()).idle()
+            fakeCameraController.sessionState.value.bindState == CameraBindState.Bound
+        }
+        composeTestRule.waitForIdle()
+
+        val hudTags =
+            listOf(
+                "import_photo_button",
+                "toggle_aspect_ratio_button",
+                "toggle_flash_button",
+                "open_settings_button",
+            )
+        val rects =
+            hudTags.map { tag ->
+                tag to
+                    composeTestRule
+                        .onNodeWithTag(tag)
+                        .assertIsDisplayed()
+                        .assertTouchSizeAtLeast(48.dp)
+                        .fetchSemanticsNode()
+                        .boundsInRoot
+            }
+        val importNode = composeTestRule.onNodeWithTag("import_photo_button").fetchSemanticsNode()
+        val importWidthDp = with(importNode.layoutInfo.density) { importNode.boundsInRoot.width.toDp() }
+        assertTrue("Expected icon-only import (<= 48dp) at w320dp, was $importWidthDp", importWidthDp <= 48.dp + 0.5.dp)
+        composeTestRule.onNodeWithTag("import_photo_button").assertContentDescriptionEquals("Import Photo")
+
+        for (i in rects.indices) {
+            for (j in i + 1 until rects.size) {
+                val (tagA, a) = rects[i]
+                val (tagB, b) = rects[j]
+                assertTrue("$tagA ($a) overlaps $tagB ($b) at w320dp", a.right <= b.left + 1f || b.right <= a.left + 1f)
+            }
+        }
+    }
+
+    @Test
+    fun recentSnapsThumbnail_showsCountBadgeAndKeepsSemantics_evenWhenRenderCannotLoad() {
+        val renderFile = File(composeTestRule.activity.cacheDir, "camera_thumb_test.jpg")
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                SnapNoteTheme {
+                    CameraScreen(
+                        uiState =
+                            CameraUiState(
+                                permissionStatus = CameraPermissionStatus.GRANTED,
+                                bindState = CameraBindState.Bound,
+                                savedSnapCount = 12,
+                                latestSnapRenderFile = renderFile,
+                            ),
+                        onPreviewViewAvailable = {},
+                        onRequestPermission = {},
+                        onOpenAppSettings = {},
+                        onRetryBind = {},
+                        onToggleLens = {},
+                        onCycleFlashMode = {},
+                        onCycleAspectRatio = {},
+                        onSelectZoom = {},
+                        onTapToFocus = { _, _ -> },
+                        onCapturePhoto = { _, _ -> },
+                        onImportPhoto = {},
+                        onOpenSettings = {},
+                        onSelectPostCaptureMode = {},
+                        onCyclePostCaptureMode = {},
+                        onOpenRecentCaptures = {},
+                        onSnackbarHandled = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("Recent Captures")
+            .assertTouchSizeAtLeast(48.dp)
+        composeTestRule.onNodeWithText("12").assertIsDisplayed()
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

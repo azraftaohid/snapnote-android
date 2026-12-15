@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -30,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
@@ -41,10 +39,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
+import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.OnStudioCyan
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
+import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
 import java.util.Locale
 import kotlin.math.abs
@@ -60,8 +64,8 @@ internal fun ZoomTogglePill(
 ) {
     Surface(
         shape = RoundedCornerShape(50),
-        color = ObsidianSurface.copy(alpha = 0.88f),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.22f)),
+        color = SurfaceScrim,
+        border = BorderStroke(1.dp, HairlineBorder),
         modifier = modifier.testTag("zoom_toggle_pill"),
     ) {
         Row(
@@ -95,19 +99,25 @@ internal fun ZoomTogglePill(
                         modifier =
                             Modifier
                                 .widthIn(min = 44.dp)
-                                .height(36.dp)
+                                .height(34.dp)
                                 .clip(RoundedCornerShape(50))
-                                .background(if (isSelected) ShutterAmber else Color.Transparent)
-                                .padding(horizontal = 6.dp),
+                                .background(if (isSelected) ObsidianSurfaceVariant else Color.Transparent)
+                                .then(
+                                    if (isSelected) {
+                                        Modifier.border(1.dp, HairlineBorder, RoundedCornerShape(50))
+                                    } else {
+                                        Modifier
+                                    },
+                                ).padding(horizontal = 8.dp),
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
                             text = label,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
                             maxLines = 1,
                             softWrap = false,
-                            color = if (isSelected) Color(0xFF140B00) else Color.White.copy(alpha = 0.85f),
+                            color = if (isSelected) ShutterAmber else TextSecondaryDark,
                             modifier =
                                 Modifier
                                     .graphicsLayer { rotationZ = contentRotationDegrees }
@@ -120,47 +130,37 @@ internal fun ZoomTogglePill(
     }
 }
 
+/**
+ * Tactile shutter: crisp white outer ring, dark breathing gap, and a solid accent core (amber for Text/Ask, cyan for
+ * Sketch) carrying a single centered glyph for the active post-capture mode.
+ */
 @Composable
 internal fun ShutterReleaseButton(
     postCaptureBehavior: PostCaptureBehavior,
     isCapturing: Boolean,
     enabled: Boolean,
+    modifier: Modifier = Modifier,
     contentRotationDegrees: Float = 0f,
     onClick: () -> Unit,
 ) {
     val captureCd = stringResource(R.string.capture_photo)
     val capturingState = stringResource(R.string.capturing_photo_state)
-    val shutterLabel =
-        when (postCaptureBehavior) {
-            PostCaptureBehavior.INSTANT_TEXT -> stringResource(R.string.shutter_label_instant_text)
-            PostCaptureBehavior.FREEHAND_SKETCH -> stringResource(R.string.shutter_label_freehand_sketch)
-            PostCaptureBehavior.ASK_EVERY_TIME -> stringResource(R.string.shutter_label_ask_every_time)
-        }
     val isDimmed = isCapturing || !enabled
+    val coreColor = postCaptureBehavior.accentColor()
+    val inkColor = postCaptureBehavior.onAccentColor()
     Box(
         modifier =
-            Modifier
-                .size(84.dp)
+            modifier
+                .size(ShutterOuterDiameter)
                 .clip(CircleShape)
                 .border(
-                    width = 4.dp,
-                    color = if (isDimmed) ShutterAmber.copy(alpha = 0.45f) else ShutterAmber,
+                    width = 2.5.dp,
+                    color = if (isDimmed) TextPrimaryDark.copy(alpha = 0.45f) else TextPrimaryDark,
                     shape = CircleShape,
-                ).padding(6.dp)
+                ).padding(2.5.dp + 4.dp)
                 .clip(CircleShape)
-                .background(
-                    Brush.radialGradient(
-                        colors =
-                            if (isDimmed) {
-                                listOf(
-                                    Color(0xFFFFB36B).copy(alpha = 0.55f),
-                                    ShutterAmber.copy(alpha = 0.55f),
-                                )
-                            } else {
-                                listOf(Color(0xFFFFB36B), ShutterAmber)
-                            },
-                    ),
-                ).semantics {
+                .background(if (isDimmed) coreColor.copy(alpha = 0.5f) else coreColor)
+                .semantics {
                     contentDescription = captureCd
                     if (isCapturing) {
                         stateDescription = capturingState
@@ -171,37 +171,33 @@ internal fun ShutterReleaseButton(
     ) {
         if (isCapturing) {
             CircularProgressIndicator(
-                color = Color(0xFF140B00),
+                color = inkColor,
                 strokeWidth = 2.5.dp,
                 modifier = Modifier.size(26.dp),
             )
         } else {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
+            Icon(
+                imageVector =
+                    when (postCaptureBehavior) {
+                        PostCaptureBehavior.INSTANT_TEXT -> Icons.Default.TextFields
+                        PostCaptureBehavior.FREEHAND_SKETCH -> Icons.Default.Brush
+                        PostCaptureBehavior.ASK_EVERY_TIME -> Icons.Default.PhotoCamera
+                    },
+                contentDescription = null,
+                tint = inkColor,
                 modifier =
                     Modifier
+                        .size(24.dp)
                         .graphicsLayer { rotationZ = contentRotationDegrees }
                         .semantics { hudContentRotation = contentRotationDegrees },
-            ) {
-                Icon(
-                    imageVector =
-                        when (postCaptureBehavior) {
-                            PostCaptureBehavior.INSTANT_TEXT -> Icons.Default.TextFields
-                            PostCaptureBehavior.FREEHAND_SKETCH -> Icons.Default.Brush
-                            PostCaptureBehavior.ASK_EVERY_TIME -> Icons.Default.PhotoCamera
-                        },
-                    contentDescription = null,
-                    tint = Color(0xFF140B00),
-                    modifier = Modifier.size(28.dp),
-                )
-                Text(
-                    text = shutterLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontSize = 8.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF140B00),
-                )
-            }
+            )
         }
     }
 }
+
+internal val ShutterOuterDiameter = 80.dp
+
+/** Accent for the active post-capture mode: cyan for Sketch, amber for Text and Ask. */
+internal fun PostCaptureBehavior.accentColor(): Color = if (this == PostCaptureBehavior.FREEHAND_SKETCH) StudioCyan else ShutterAmber
+
+internal fun PostCaptureBehavior.onAccentColor(): Color = if (this == PostCaptureBehavior.FREEHAND_SKETCH) OnStudioCyan else OnShutterAmber
