@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -271,21 +272,27 @@ private fun FullImportConfirmDialog(
                     }
                 }
 
-                ImportModeOptionRow(
-                    title = stringResource(R.string.backup_import_mode_merge_title),
-                    subtitle = stringResource(R.string.backup_import_mode_merge_subtitle),
-                    selected = importMode == ImportMode.MERGE,
-                    testTag = "import_mode_merge",
-                    onClick = { onImportModeSelected(ImportMode.MERGE) },
-                )
+                // One radio group so TalkBack announces "1 of 2" across the import modes.
+                Column(
+                    modifier = Modifier.selectableGroup().testTag("import_mode_group"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    ImportModeOptionRow(
+                        title = stringResource(R.string.backup_import_mode_merge_title),
+                        subtitle = stringResource(R.string.backup_import_mode_merge_subtitle),
+                        selected = importMode == ImportMode.MERGE,
+                        testTag = "import_mode_merge",
+                        onClick = { onImportModeSelected(ImportMode.MERGE) },
+                    )
 
-                ImportModeOptionRow(
-                    title = stringResource(R.string.backup_import_mode_replace_title),
-                    subtitle = stringResource(R.string.backup_import_mode_replace_subtitle),
-                    selected = importMode == ImportMode.REPLACE_ALL,
-                    testTag = "import_mode_replace",
-                    onClick = { onImportModeSelected(ImportMode.REPLACE_ALL) },
-                )
+                    ImportModeOptionRow(
+                        title = stringResource(R.string.backup_import_mode_replace_title),
+                        subtitle = stringResource(R.string.backup_import_mode_replace_subtitle),
+                        selected = importMode == ImportMode.REPLACE_ALL,
+                        testTag = "import_mode_replace",
+                        onClick = { onImportModeSelected(ImportMode.REPLACE_ALL) },
+                    )
+                }
 
                 SettingSwitchRow(
                     icon = Icons.Default.Tune,

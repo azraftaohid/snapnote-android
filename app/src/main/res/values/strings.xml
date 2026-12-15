@@ -92,7 +92,7 @@
     <string name="settings_workflow_hints_title">Workflow Hints</string>
     <string name="settings_workflow_hints_subtitle">Show helper banners in viewfinder and editor.</string>
     <string name="settings_text_preview_sample_format">Sample note · %1$dsp</string>
-    <string name="settings_text_preview_cd_format">Text preview: %1$s, %2$s, %3$s, %4$s</string>
+    <string name="settings_text_preview_cd_format">Text preview: %1$s, %2$s, %3$s</string>
     <string name="settings_sketch_preview_cd_format">Brush preview: %1$s, %2$s, %3$s</string>
     <string name="settings_section_reset">Reset</string>
     <string name="clear_all_snaps">Clear All Snaps</string>

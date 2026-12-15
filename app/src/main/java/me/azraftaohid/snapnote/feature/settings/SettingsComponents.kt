@@ -59,17 +59,19 @@ import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
 import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteDialogModifier
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteDialogShape
 import me.azraftaohid.snapnote.core.designsystem.TextMutedDark
 import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 import kotlin.math.roundToInt
 
-internal val SettingsDialogShape = RoundedCornerShape(20.dp)
+internal val SettingsDialogShape = SnapNoteDialogShape
 private val SettingsPillShape = RoundedCornerShape(50)
 private val SettingsRowHorizontalPadding = 16.dp
 
-/** Dialog chrome shared by every Settings confirmation: elevated carbon, 20.dp radius, hairline edge. */
-internal val SettingsDialogModifier: Modifier = Modifier.border(1.dp, HairlineBorder, SettingsDialogShape)
+/** Dialog chrome shared by every Settings confirmation: the app-wide SnapNote dialog shape and hairline edge. */
+internal val SettingsDialogModifier: Modifier = SnapNoteDialogModifier
 
 /** One option of a [SettingsPillRow]. */
 internal data class SettingsPill<T>(
@@ -192,6 +194,7 @@ private fun <T> SettingsPillItem(
             modifier
                 .heightIn(min = 48.dp)
                 .widthIn(min = 48.dp)
+                .clip(SettingsPillShape)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .testTag(pill.testTag),
         contentAlignment = Alignment.Center,

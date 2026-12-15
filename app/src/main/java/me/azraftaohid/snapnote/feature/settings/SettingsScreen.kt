@@ -33,9 +33,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
@@ -51,6 +50,7 @@ import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.StudioHairlineDivider
 import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
 import me.azraftaohid.snapnote.core.designsystem.StudioSectionGroup
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.model.BrushType
 import me.azraftaohid.snapnote.core.model.CameraAspectRatio
 import me.azraftaohid.snapnote.core.model.PostCaptureBehavior
@@ -170,7 +170,7 @@ fun SettingsScreen(
     onReplaceAllCancelled: () -> Unit = {},
     onBackupMessageHandled: () -> Unit = {},
 ) {
-    val context = LocalContext.current
+    val resources = LocalResources.current
     val settings = uiState.settings
     var showResetDialog by rememberSaveable { mutableStateOf(false) }
     var showClearSnapsDialog by rememberSaveable { mutableStateOf(false) }
@@ -198,7 +198,7 @@ fun SettingsScreen(
 
     LaunchedEffect(uiState.backupMessage) {
         val backupMessage = uiState.backupMessage ?: return@LaunchedEffect
-        val message = formatBackupMessage(context.resources, backupMessage)
+        val message = formatBackupMessage(resources, backupMessage)
         snackbarHostState.currentSnackbarData?.dismiss()
         snackbarHostState.showSnackbar(
             message = message,
@@ -239,7 +239,7 @@ fun SettingsScreen(
                 Snackbar(
                     snackbarData = data,
                     containerColor = ObsidianElevated,
-                    contentColor = Color.White,
+                    contentColor = TextPrimaryDark,
                     actionColor = ShutterAmber,
                     shape = RoundedCornerShape(14.dp),
                 )

@@ -1,10 +1,10 @@
 package me.azraftaohid.snapnote.feature.settings
 
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -15,7 +15,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.CacheDrawScope
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -84,16 +86,20 @@ internal fun brushPreviewScale(
             BrushType.INK_PEN -> 1f to 0.42f
             BrushType.HIGHLIGHTER -> AnnotationRenderSpec.HIGHLIGHTER_WIDTH_MULTIPLIER to 0.42f
             BrushType.NEON_GLOW -> AnnotationRenderSpec.NEON_GLOW_LAYERS.maxOf { it.widthMultiplier } to 0.42f
-            // Arrowhead wings span 2·sin(wing)·headLength vertically on a horizontal arrow.
-            BrushType.ARROW_CALLOUT ->
-                (
-                    2f * sin(Math.toRadians(AnnotationRenderSpec.ARROW_WING_ANGLE_DEGREES)).toFloat() *
-                        AnnotationRenderSpec.ARROW_HEAD_LENGTH_MULTIPLIER
-                ) to 0.8f
+            BrushType.ARROW_CALLOUT -> arrowPreviewExtentMultiplier() to 0.8f
         }
     val maxExtent = SnapNoteSettings.MAX_BRUSH_WIDTH_DP * extentMultiplier
     return min(1f, stripHeightDp * heightFraction / maxExtent)
 }
+
+/**
+ * Stroke-inclusive vertical extent of a horizontal arrow per unit of brush width: the wings span
+ * `2·sin(wing)·headLength` between their tip centres, and each rounded tip adds half the arrow
+ * line width ([AnnotationRenderSpec.ARROW_WIDTH_MULTIPLIER]) on either side.
+ */
+internal fun arrowPreviewExtentMultiplier(): Float =
+    2f * sin(Math.toRadians(AnnotationRenderSpec.ARROW_WING_ANGLE_DEGREES)).toFloat() *
+        AnnotationRenderSpec.ARROW_HEAD_LENGTH_MULTIPLIER + AnnotationRenderSpec.ARROW_WIDTH_MULTIPLIER
 
 @Composable
 internal fun TextLivePreviewBanner(
@@ -111,7 +117,6 @@ internal fun TextLivePreviewBanner(
             stringResource(bgStyle.labelRes()),
             stringResource(font.labelRes()),
             stringResource(annotationColorNameRes(colorArgb)),
-            stringResource(R.string.settings_text_size_value_format, sizeLabel),
         )
     val fontFamily = font.toComposeFontFamily()
     val textColor = Color(AnnotationRenderSpec.textColorArgb(bgStyle, colorArgb))
@@ -140,6 +145,7 @@ internal fun TextLivePreviewBanner(
                 .background(PreviewBackdrop, PreviewShape)
                 .border(1.dp, HairlineBorder, PreviewShape)
                 .semantics(mergeDescendants = true) {
+                    // Size is spoken once, via the sample text; the description omits it.
                     contentDescription = previewDescription
                     text = AnnotatedString(sample)
                 }.testTag("settings_text_live_preview")
@@ -233,22 +239,39 @@ internal fun BrushLivePreviewBanner(
                 .testTag("settings_sketch_live_preview")
                 .clearAndSetSemantics { contentDescription = previewDescription },
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val scale = brushPreviewScale(brushType, SketchPreviewHeight.value)
-            val strokePx = (widthDp * scale).dp.toPx().coerceAtLeast(1f)
-            drawBrushSample(brushType, Color(colorArgb), strokePx)
-        }
+        Spacer(
+            modifier =
+                Modifier.fillMaxSize().drawWithCache {
+                    // Rebuilt only when size or the read state (type/width) changes, not on every draw.
+                    val scale = brushPreviewScale(brushType, SketchPreviewHeight.value)
+                    val strokePx = (widthDp * scale).dp.toPx().coerceAtLeast(1f)
+                    val sample = brushSample(brushType, strokePx)
+                    val color = Color(colorArgb)
+                    onDrawBehind { drawBrushSample(sample, color) }
+                },
+        )
     }
 }
 
-private fun DrawScope.drawBrushSample(
+/** Precomputed geometry for one brush preview: a single [path] stroked once per [strokes] entry. */
+private class BrushSample(
+    val path: Path,
+    val strokes: List<BrushSampleStroke>,
+)
+
+private class BrushSampleStroke(
+    val stroke: Stroke,
+    val alpha: Float = 1f,
+    val useWhite: Boolean = false,
+)
+
+private fun CacheDrawScope.brushSample(
     brushType: BrushType,
-    color: Color,
     strokePx: Float,
-) {
-    val midY = size.height / 2f
+): BrushSample =
     when (brushType) {
         BrushType.ARROW_CALLOUT -> {
+            val midY = size.height / 2f
             val lineWidth = strokePx * AnnotationRenderSpec.ARROW_WIDTH_MULTIPLIER
             val headLen = strokePx * AnnotationRenderSpec.ARROW_HEAD_LENGTH_MULTIPLIER
             val start = Offset(24.dp.toPx(), midY)
@@ -262,38 +285,53 @@ private fun DrawScope.drawBrushSample(
                     lineTo(end.x, end.y)
                     lineTo(end.x - (headLen * cos(wing)).toFloat(), end.y + (headLen * sin(wing)).toFloat())
                 }
-            drawPath(arrow, color, style = Stroke(width = lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            BrushSample(arrow, listOf(BrushSampleStroke(Stroke(lineWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))))
         }
 
-        BrushType.INK_PEN -> {
-            drawPath(samplePath(strokePx), color, style = Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        }
+        BrushType.INK_PEN ->
+            BrushSample(
+                samplePath(strokePx),
+                listOf(BrushSampleStroke(Stroke(strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round))),
+            )
 
         BrushType.HIGHLIGHTER -> {
             val width = strokePx * AnnotationRenderSpec.HIGHLIGHTER_WIDTH_MULTIPLIER
-            drawPath(
+            BrushSample(
                 samplePath(width),
-                color.copy(alpha = AnnotationRenderSpec.HIGHLIGHTER_ALPHA / 255f),
-                style = Stroke(width, cap = StrokeCap.Square, join = StrokeJoin.Bevel),
+                listOf(
+                    BrushSampleStroke(
+                        Stroke(width, cap = StrokeCap.Square, join = StrokeJoin.Bevel),
+                        alpha = AnnotationRenderSpec.HIGHLIGHTER_ALPHA / 255f,
+                    ),
+                ),
             )
         }
 
-        BrushType.NEON_GLOW -> {
-            val path = samplePath(strokePx * AnnotationRenderSpec.NEON_GLOW_LAYERS.maxOf { it.widthMultiplier })
-            AnnotationRenderSpec.NEON_GLOW_LAYERS.forEach { layer ->
-                val layerColor = if (layer.useWhiteCore) Color.White else color.copy(alpha = layer.alpha / 255f)
-                drawPath(
-                    path,
-                    layerColor,
-                    style = Stroke(strokePx * layer.widthMultiplier, cap = StrokeCap.Round, join = StrokeJoin.Round),
-                )
-            }
-        }
+        BrushType.NEON_GLOW ->
+            BrushSample(
+                samplePath(strokePx * AnnotationRenderSpec.NEON_GLOW_LAYERS.maxOf { it.widthMultiplier }),
+                AnnotationRenderSpec.NEON_GLOW_LAYERS.map { layer ->
+                    BrushSampleStroke(
+                        Stroke(strokePx * layer.widthMultiplier, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        alpha = layer.alpha / 255f,
+                        useWhite = layer.useWhiteCore,
+                    )
+                },
+            )
+    }
+
+private fun DrawScope.drawBrushSample(
+    sample: BrushSample,
+    color: Color,
+) {
+    sample.strokes.forEach { s ->
+        val strokeColor = if (s.useWhite) Color.White else color.copy(alpha = s.alpha)
+        drawPath(sample.path, strokeColor, style = s.stroke)
     }
 }
 
 /** One smooth sine period across the strip, inset so a stroke of [thicknessPx] never clips. */
-private fun DrawScope.samplePath(thicknessPx: Float): Path {
+private fun CacheDrawScope.samplePath(thicknessPx: Float): Path {
     val insetX = 20.dp.toPx() + thicknessPx / 2f
     val amplitude = ((size.height - thicknessPx) / 2f - 6.dp.toPx()).coerceIn(0f, size.height * 0.24f)
     val left = insetX

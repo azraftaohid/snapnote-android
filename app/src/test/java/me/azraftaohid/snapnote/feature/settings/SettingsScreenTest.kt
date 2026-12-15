@@ -11,6 +11,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertAll
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -19,6 +20,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onParent
@@ -323,7 +325,7 @@ class SettingsScreenTest {
         preview
             .assertIsDisplayed()
             .assertTextEquals("Sample note · 24sp")
-            .assertContentDescriptionEquals("Text preview: Glass Pill, Grotesk, White, 24 sp")
+            .assertContentDescriptionEquals("Text preview: Glass Pill, Grotesk, White")
         val bannerHeight = preview.heightDp()
         assertTrue("Text preview height $bannerHeight must be within 76..84dp", bannerHeight in 76f..84f)
         val badge = composeTestRule.onNodeWithTag("settings_text_live_preview_badge", useUnmergedTree = true)
@@ -342,7 +344,7 @@ class SettingsScreenTest {
 
         preview
             .assertTextEquals("Sample note · 48sp")
-            .assertContentDescriptionEquals("Text preview: Solid Tag, Marker, Cyan, 48 sp")
+            .assertContentDescriptionEquals("Text preview: Solid Tag, Marker, Cyan")
 
         // The max-size badge stays entirely inside the banner. Legacy-graphics text metrics don't scale,
         // so growth and per-font horizontal fit are covered with native graphics in SettingsNativeLayoutTest.
@@ -362,6 +364,36 @@ class SettingsScreenTest {
             "Badge right overflows banner",
             badgeLeft + badgeNode.size.width <= bannerLeft + bannerNode.size.width,
         )
+    }
+
+    @Test
+    fun textLivePreview_announcesTextSizeExactlyOnce() {
+        var uiState by mutableStateOf(SettingsUiState())
+        setHoistedSettingsContent(uiState = { uiState })
+        composeTestRule.onNodeWithTag("settings_list").performScrollToNode(hasTestTag("settings_text_live_preview"))
+        composeTestRule.waitForIdle()
+
+        fun spokenSizeCount(sizeSp: Int): Int {
+            val config = composeTestRule.onNodeWithTag("settings_text_live_preview").fetchSemanticsNode().config
+            val spoken =
+                config.getOrElse(SemanticsProperties.ContentDescription) { emptyList() } +
+                    config.getOrElse(SemanticsProperties.Text) { emptyList() }.map { it.text }
+            return spoken.sumOf { Regex("\\b$sizeSp ?sp\\b").findAll(it).count() }
+        }
+
+        assertEquals("Default text size must be spoken once", 1, spokenSizeCount(24))
+        uiState = uiState.copy(settings = uiState.settings.copy(defaultTextSizeSp = SnapNoteSettings.MAX_TEXT_SIZE_SP))
+        composeTestRule.waitForIdle()
+        assertEquals("Max text size must be spoken once", 1, spokenSizeCount(48))
+
+        // The visible sample Text inside the badge contributes no semantics of its own.
+        composeTestRule
+            .onNodeWithTag("settings_text_live_preview_badge", useUnmergedTree = true)
+            .onChildren()
+            .assertAll(
+                SemanticsMatcher.keyNotDefined(SemanticsProperties.Text) and
+                    SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription),
+            )
     }
 
     @Test
@@ -637,6 +669,19 @@ class SettingsScreenTest {
             .assertIsDisplayed()
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
             .assertTouchSizeAtLeast(48.dp)
+
+        // Both import modes form one radio group (B10).
+        composeTestRule
+            .onNodeWithTag("import_mode_group", useUnmergedTree = true)
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
+        composeTestRule
+            .onNodeWithTag("import_mode_merge", useUnmergedTree = true)
+            .onParent()
+            .assert(hasTestTag("import_mode_group"))
+        composeTestRule
+            .onNodeWithTag("import_mode_replace", useUnmergedTree = true)
+            .onParent()
+            .assert(hasTestTag("import_mode_group"))
 
         composeTestRule.onNodeWithTag("import_mode_replace").performClick()
         composeTestRule.waitForIdle()
