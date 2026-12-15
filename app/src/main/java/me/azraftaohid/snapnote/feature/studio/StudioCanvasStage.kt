@@ -33,7 +33,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
@@ -53,6 +52,7 @@ import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.NormalizedPoint
 import me.azraftaohid.snapnote.core.model.SketchStroke
@@ -342,7 +342,7 @@ internal fun StudioCanvasStage(
             Snackbar(
                 snackbarData = data,
                 containerColor = ObsidianElevated,
-                contentColor = Color.White,
+                contentColor = TextPrimaryDark,
                 actionColor = ShutterAmber,
                 shape = RoundedCornerShape(14.dp),
             )

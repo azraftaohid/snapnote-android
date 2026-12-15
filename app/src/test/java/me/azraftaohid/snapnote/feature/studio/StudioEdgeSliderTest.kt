@@ -172,7 +172,9 @@ class StudioEdgeSliderTest {
             .assertIsDisplayed()
             .assertContentDescriptionEquals("Save & Export")
             .assertTouchSizeAtLeast(width = 48.dp, height = 48.dp)
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertIsDisplayed()
+        // The visible "Save" label is cleared from semantics (A6: no duplicate TalkBack readout), so the
+        // labelled pill is located by its layout tag instead of its text.
+        composeTestRule.onNodeWithTag("save_snap_label", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -180,7 +182,7 @@ class StudioEdgeSliderTest {
         setStudioContent(baseState(ActiveAnnotationTool.TEXT))
 
         composeTestRule.onNodeWithTag("save_snap_button").assertIsDisplayed()
-        composeTestRule.onNodeWithText("Save", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("save_snap_label", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

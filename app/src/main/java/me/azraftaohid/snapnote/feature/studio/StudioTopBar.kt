@@ -47,10 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -96,11 +98,15 @@ internal fun StudioTopBar(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
                         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
-                ).padding(horizontal = 4.dp, vertical = 4.dp),
+                ).padding(vertical = 4.dp),
     ) {
+        // Measured before the Row's horizontal padding so a 360dp screen (maxWidth == 360dp) shows the label.
         val showSaveLabel = maxWidth >= SAVE_PILL_MIN_WIDTH
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier =
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 4.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -228,7 +234,7 @@ private fun SaveButton(
     val saveCd = stringResource(R.string.save_annotated_photo)
     val savingStateText = stringResource(R.string.studio_saving_state)
     val pill = RoundedCornerShape(50)
-    val fill = if (isSaving) ShutterAmber.copy(alpha = 0.6f) else ShutterAmber
+    val fill = saveCtaFill(enabled)
     Box(
         modifier =
             Modifier
@@ -248,6 +254,8 @@ private fun SaveButton(
             Row(
                 modifier =
                     Modifier
+                        // Tag survives the label's clearAndSetSemantics so tests can tell pill from circle.
+                        .testTag("save_snap_label")
                         .padding(horizontal = 4.dp)
                         .height(38.dp)
                         .clip(pill)
@@ -267,6 +275,8 @@ private fun SaveButton(
                     style = MaterialTheme.typography.labelLarge,
                     color = OnShutterAmber,
                     maxLines = 1,
+                    // The clickable parent already announces "Save & Export"; avoid a second readout.
+                    modifier = Modifier.clearAndSetSemantics {},
                 )
             }
         } else {
@@ -366,5 +376,12 @@ private fun StudioOverflowMenu(
     }
 }
 
-/** Minimum bar width at which Save shows its "Save" label; below it Save is a compact amber circle. */
+/** Save CTA fill: dimmed whenever the CTA is inert (draft loading or saving), not only while saving. */
+internal fun saveCtaFill(enabled: Boolean): Color = if (enabled) ShutterAmber else ShutterAmber.copy(alpha = 0.6f)
+
+/**
+ * Minimum bar width (status-bar/cutout insets excluded, before the Row's 4dp side padding) at which Save
+ * shows its "Save" label; below it Save is a compact amber circle. The full row needs ~336dp at 1.0x and
+ * ~346dp at 1.3x font scale, which fits inside the 352dp left after padding on a 360dp phone.
+ */
 private val SAVE_PILL_MIN_WIDTH = 360.dp

@@ -153,6 +153,15 @@
     <string name="studio_brush_width_value_format">%1$ddp</string>
     <string name="studio_text_size_slider_cd">Text size</string>
     <string name="studio_brush_width_slider_cd">Brush stroke width</string>
+    <!-- Short Studio dock labels (SCREEN_SPECS §2.3); Settings keeps the long text_bg_style_* / brush_type_* labels. -->
+    <string name="studio_dock_text_bg_glass">Glass</string>
+    <string name="studio_dock_text_bg_solid">Solid</string>
+    <string name="studio_dock_text_bg_shadow">Shadow</string>
+    <string name="studio_dock_text_bg_stamp">Stamp</string>
+    <string name="studio_dock_brush_pen">Pen</string>
+    <string name="studio_dock_brush_marker">Marker</string>
+    <string name="studio_dock_brush_arrow">Arrow</string>
+    <string name="studio_dock_brush_glow">Glow</string>
     <string name="captures_count_empty">NO SAVED PHOTOS</string>
     <plurals name="captures_count_subtitle">
         <item quantity="one">%d SAVED PHOTO</item>

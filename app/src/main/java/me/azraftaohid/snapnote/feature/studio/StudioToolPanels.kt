@@ -38,6 +38,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
@@ -53,6 +54,7 @@ import me.azraftaohid.snapnote.core.designsystem.StudioCyan
 import me.azraftaohid.snapnote.core.designsystem.StudioCyanContainer
 import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
+import me.azraftaohid.snapnote.core.designsystem.dockLabelRes
 import me.azraftaohid.snapnote.core.designsystem.labelRes
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -97,7 +99,7 @@ internal fun TextToolControlPanel(
             HairlineCapsuleGroup {
                 TextBgStyle.entries.forEach { bg ->
                     DockSegment(
-                        label = stringResource(bg.labelRes()),
+                        label = stringResource(bg.dockLabelRes()),
                         selected = uiState.pendingTextBgStyle == bg,
                         enabled = enabled,
                         activeContainer = ShutterAmberContainer,
@@ -131,6 +133,7 @@ internal fun TextToolControlPanel(
             selectedColorArgb = uiState.pendingTextColorArgb,
             onSelectColor = onSelectTextColor,
             tagPrefix = "editor_text_color",
+            enabled = enabled,
         )
     }
 }
@@ -145,6 +148,7 @@ internal fun SketchToolControlPanel(
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
 ) {
+    val enabled = !uiState.isSaving
     Column(
         modifier =
             Modifier
@@ -165,7 +169,7 @@ internal fun SketchToolControlPanel(
                 BrushPill(
                     brush = brush,
                     selected = uiState.brushType == brush,
-                    enabled = !uiState.isSaving,
+                    enabled = enabled,
                     onClick = { onSelectBrushType(brush) },
                 )
             }
@@ -175,6 +179,7 @@ internal fun SketchToolControlPanel(
             selectedColorArgb = uiState.brushColorArgb,
             onSelectColor = onSelectBrushColor,
             tagPrefix = "editor_brush_color",
+            enabled = enabled,
         )
     }
 }
@@ -219,6 +224,8 @@ private fun AddTextPill(
                 style = MaterialTheme.typography.labelLarge,
                 color = tint,
                 maxLines = 1,
+                // The clickable parent already announces "Add Text"; avoid a second readout.
+                modifier = Modifier.clearAndSetSemantics {},
             )
         }
     }
@@ -337,7 +344,7 @@ private fun BrushPill(
                 modifier = Modifier.size(16.dp),
             )
             Text(
-                text = stringResource(brush.labelRes()),
+                text = stringResource(brush.dockLabelRes()),
                 style = MaterialTheme.typography.labelLarge,
                 color = contentColor,
                 maxLines = 1,

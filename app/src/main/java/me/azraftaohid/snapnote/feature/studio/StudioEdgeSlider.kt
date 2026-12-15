@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -38,7 +39,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
@@ -50,6 +50,9 @@ import kotlin.math.roundToInt
 internal val EdgeSliderTouchWidth: Dp = 48.dp
 private val EdgeSliderVisualWidth: Dp = 28.dp
 private val EdgeSliderReadoutHeight: Dp = 20.dp
+
+/** Badge may overhang the 48dp touch column up to this width so large font scales never clip. */
+private val EdgeSliderReadoutMaxWidth: Dp = 96.dp
 private val EdgeSliderTrackInset: Dp = 14.dp
 private val EdgeSliderMinHeight: Dp = 112.dp
 private val EdgeSliderMaxHeight: Dp = 184.dp
@@ -170,8 +173,8 @@ internal fun StudioVerticalEdgeSlider(
             }
         }
 
-        // Live readout pill riding the thumb position; may be wider than the 28dp capsule.
-        val readoutHalfPx = with(LocalDensity.current) { (EdgeSliderReadoutHeight / 2).toPx() }
+        // Live readout pill riding the thumb position. It grows with font scale (min 20dp tall) and may
+        // overhang the 48dp touch column horizontally rather than clip; it stays centred on the thumb.
         val heightPx = constraints.maxHeight.toFloat()
         val thumbCenterPx = (heightPx - trackInsetPx) - (heightPx - trackInsetPx * 2f) * fraction
         Text(
@@ -180,12 +183,18 @@ internal fun StudioVerticalEdgeSlider(
             color = ObsidianBackground,
             textAlign = TextAlign.Center,
             maxLines = 1,
+            softWrap = false,
             modifier =
                 Modifier
                     .align(Alignment.TopCenter)
-                    .offset { IntOffset(0, (thumbCenterPx - readoutHalfPx).roundToInt()) }
-                    .height(EdgeSliderReadoutHeight)
-                    .widthIn(min = EdgeSliderVisualWidth - 4.dp, max = EdgeSliderTouchWidth)
+                    .layout { measurable, constraints ->
+                        val maxBadgeWidth = maxOf(constraints.maxWidth, EdgeSliderReadoutMaxWidth.roundToPx())
+                        val placeable = measurable.measure(constraints.copy(maxWidth = maxBadgeWidth))
+                        layout(placeable.width, placeable.height) {
+                            placeable.place(0, (thumbCenterPx - placeable.height / 2f).roundToInt())
+                        }
+                    }.heightIn(min = EdgeSliderReadoutHeight)
+                    .widthIn(min = EdgeSliderVisualWidth - 4.dp)
                     .clip(capsuleShape)
                     .background(accentColor.copy(alpha = contentAlpha), capsuleShape)
                     .padding(horizontal = 4.dp, vertical = 3.dp),

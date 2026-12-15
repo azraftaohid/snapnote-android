@@ -6,14 +6,11 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,14 +18,11 @@ import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
@@ -38,8 +32,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,14 +44,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -70,19 +65,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.CoralAlert
 import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurfaceVariant
 import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.OnStudioCyan
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteDialogModifier
+import me.azraftaohid.snapnote.core.designsystem.SnapNoteDialogShape
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
-import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
+import me.azraftaohid.snapnote.core.designsystem.StudioSegment
+import me.azraftaohid.snapnote.core.designsystem.StudioSegmentedControl
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.designsystem.toComposeFontFamily
 import me.azraftaohid.snapnote.core.model.ActiveAnnotationTool
 import me.azraftaohid.snapnote.core.model.BrushType
@@ -225,24 +223,27 @@ internal fun StudioBottomToolDock(
     onSelectBrushType: (BrushType) -> Unit,
     onSelectBrushColor: (Int) -> Unit,
 ) {
-    val bottomInsets =
+    // IME padding lifts the whole dock above the keyboard; nav-bar and cutout padding live inside the
+    // surface so the dock fill extends behind the navigation bar with no background strip underneath.
+    // The outer IME padding is consumed first, so the inner nav-bar padding never double-counts it.
+    val contentInsets =
         WindowInsets.navigationBars
-            .union(WindowInsets.ime)
             .union(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
 
     Surface(
         color = ObsidianSurface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        border = BorderStroke(1.dp, HairlineBorder),
+        shape = RoundedCornerShape(topStart = BottomDockCornerRadius, topEnd = BottomDockCornerRadius),
         modifier =
             Modifier
                 .fillMaxWidth()
-                .windowInsetsPadding(bottomInsets),
+                .windowInsetsPadding(WindowInsets.ime)
+                .topHairline(color = HairlineBorder, cornerRadius = BottomDockCornerRadius),
     ) {
         Column(
             modifier =
                 Modifier
                     .fillMaxWidth()
+                    .windowInsetsPadding(contentInsets)
                     .padding(horizontal = 16.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -261,7 +262,7 @@ internal fun StudioBottomToolDock(
                 Spacer(modifier = Modifier.height(4.dp))
             }
 
-            StudioModeTabBar(
+            StudioModeTabs(
                 activeTool = uiState.activeTool,
                 isSaving = uiState.isSaving,
                 modifier =
@@ -292,26 +293,26 @@ internal fun StudioSideToolDock(
             .union(WindowInsets.ime.only(WindowInsetsSides.Bottom))
             .union(WindowInsets.displayCutout.only(WindowInsetsSides.End + WindowInsetsSides.Bottom))
 
+    // Insets are applied inside the surface and on top of the 248dp content width, so a landscape
+    // nav bar or cutout widens the dock (fill extends behind it) instead of shrinking the controls.
     Surface(
         color = ObsidianSurface,
         shape = RoundedCornerShape(topStart = 20.dp, bottomStart = 20.dp),
         border = BorderStroke(1.dp, HairlineBorder),
-        modifier =
-            Modifier
-                .width(248.dp)
-                .fillMaxHeight()
-                .windowInsetsPadding(sideInsets),
+        modifier = Modifier.fillMaxHeight(),
     ) {
         Column(
             modifier =
                 Modifier
-                    .fillMaxSize()
+                    .fillMaxHeight()
+                    .windowInsetsPadding(sideInsets)
+                    .width(SideDockContentWidth)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 12.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            StudioModeTabBar(
+            StudioModeTabs(
                 activeTool = uiState.activeTool,
                 isSaving = uiState.isSaving,
                 modifier = Modifier.fillMaxWidth(),
@@ -365,94 +366,62 @@ private fun StudioActiveToolPanel(
     }
 }
 
-/** Compact `Text | Sketch` capsule: Text activates in ShutterAmber, Sketch in StudioCyan. */
+/**
+ * Compact `Text | Sketch` tabs on the shared [StudioSegmentedControl]: Text activates in
+ * ShutterAmber, Sketch in StudioCyan.
+ */
 @Composable
-private fun StudioModeTabBar(
+private fun StudioModeTabs(
     activeTool: ActiveAnnotationTool,
     isSaving: Boolean,
     onSelectTool: (ActiveAnnotationTool) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val capsule = RoundedCornerShape(50)
-    Row(
-        modifier =
-            modifier
-                .clip(capsule)
-                .background(ObsidianSurfaceVariant, capsule)
-                .border(1.dp, HairlineBorder, capsule)
-                .padding(4.dp)
-                .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        StudioModeTab(
-            label = stringResource(R.string.studio_mode_text_short),
-            icon = Icons.Default.TextFields,
-            selected = activeTool == ActiveAnnotationTool.TEXT,
-            enabled = !isSaving,
-            activeContainer = ShutterAmber,
-            activeContent = OnShutterAmber,
-            testTag = "mode_tab_text",
-            onClick = { onSelectTool(ActiveAnnotationTool.TEXT) },
-        )
-        StudioModeTab(
-            label = stringResource(R.string.studio_mode_sketch_short),
-            icon = Icons.Default.Brush,
-            selected = activeTool == ActiveAnnotationTool.SKETCH,
-            enabled = !isSaving,
-            activeContainer = StudioCyan,
-            activeContent = OnStudioCyan,
-            testTag = "mode_tab_sketch",
-            onClick = { onSelectTool(ActiveAnnotationTool.SKETCH) },
-        )
-    }
-}
-
-@Composable
-private fun RowScope.StudioModeTab(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    enabled: Boolean,
-    activeContainer: Color,
-    activeContent: Color,
-    testTag: String,
-    onClick: () -> Unit,
-) {
-    val pill = RoundedCornerShape(50)
-    val baseContent = if (selected) activeContent else TextSecondaryDark
-    val contentColor = if (enabled) baseContent else baseContent.copy(alpha = 0.38f)
-    Box(
-        modifier =
-            Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .clip(pill)
-                .background(if (selected) activeContainer else Color.Transparent, pill)
-                .selectable(selected = selected, enabled = enabled, role = Role.Tab, onClick = onClick)
-                .testTag(testTag),
-        contentAlignment = Alignment.Center,
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 8.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                color = contentColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+    val textLabel = stringResource(R.string.studio_mode_text_short)
+    val sketchLabel = stringResource(R.string.studio_mode_sketch_short)
+    val segments =
+        remember(textLabel, sketchLabel) {
+            listOf(
+                StudioSegment(ActiveAnnotationTool.TEXT, textLabel, Icons.Default.TextFields, testTag = "mode_tab_text"),
+                StudioSegment(ActiveAnnotationTool.SKETCH, sketchLabel, Icons.Default.Brush, testTag = "mode_tab_sketch"),
             )
         }
-    }
+    val sketchActive = activeTool == ActiveAnnotationTool.SKETCH
+    StudioSegmentedControl(
+        segments = segments,
+        selected = activeTool,
+        onSelect = onSelectTool,
+        modifier = modifier,
+        enabled = !isSaving,
+        role = Role.Tab,
+        activeContainerColor = if (sketchActive) StudioCyan else ShutterAmber,
+        activeContentColor = if (sketchActive) OnStudioCyan else OnShutterAmber,
+    )
 }
+
+/** Strokes only the top edge (following the rounded top corners) of a top-rounded surface. */
+private fun Modifier.topHairline(
+    color: Color,
+    cornerRadius: Dp,
+    strokeWidth: Dp = 1.dp,
+): Modifier =
+    drawWithContent {
+        drawContent()
+        val stroke = strokeWidth.toPx()
+        val half = stroke / 2f
+        val radius = cornerRadius.toPx().coerceAtMost(size.width / 2f)
+        val path =
+            Path().apply {
+                moveTo(half, radius)
+                arcTo(Rect(half, half, radius * 2f - half, radius * 2f - half), 180f, 90f, false)
+                lineTo(size.width - radius, half)
+                arcTo(Rect(size.width - radius * 2f + half, half, size.width - half, radius * 2f - half), 270f, 90f, false)
+            }
+        drawPath(path, color, style = Stroke(width = stroke))
+    }
+
+private val BottomDockCornerRadius = 24.dp
+private val SideDockContentWidth = 248.dp
 
 @Composable
 internal fun StudioDiscardDialog(
@@ -462,9 +431,10 @@ internal fun StudioDiscardDialog(
     AlertDialog(
         onDismissRequest = onKeepEditing,
         containerColor = ObsidianElevated,
-        titleContentColor = Color.White,
-        textContentColor = Color.White.copy(alpha = 0.8f),
-        modifier = Modifier.testTag("discard_changes_dialog"),
+        shape = SnapNoteDialogShape,
+        titleContentColor = TextPrimaryDark,
+        textContentColor = TextPrimaryDark.copy(alpha = 0.8f),
+        modifier = SnapNoteDialogModifier.testTag("discard_changes_dialog"),
         title = { Text(text = stringResource(R.string.studio_discard_dialog_title)) },
         text = { Text(text = stringResource(R.string.studio_discard_dialog_message)) },
         dismissButton = {
@@ -477,7 +447,7 @@ internal fun StudioDiscardDialog(
             ) {
                 Text(
                     text = stringResource(R.string.studio_keep_editing_action),
-                    color = Color.White,
+                    color = TextPrimaryDark,
                 )
             }
         },
