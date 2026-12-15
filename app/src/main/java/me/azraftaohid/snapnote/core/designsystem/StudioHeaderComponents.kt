@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -98,8 +99,10 @@ fun StudioCircleIconButton(
 /**
  * Shared flat matte-carbon header used across Recent Captures and Studio Settings.
  *
- * Applies the top status-bar + display-cutout insets exactly once. [trailingContent] hosts
- * optional header actions (e.g. a Grid/List toggle); keep it within what fits at w320dp.
+ * Applies the top status-bar + display-cutout insets exactly once. Horizontally it also clears a
+ * side (landscape 3-button) navigation bar, so the 640.dp-capped row never sits under it and centres
+ * in the same frame as screen content padded with `navigationBars ∪ displayCutout`. [trailingContent]
+ * hosts optional header actions (e.g. a Grid/List toggle); keep it within what fits at w320dp.
  */
 @Composable
 fun StudioScreenHeader(
@@ -118,6 +121,7 @@ fun StudioScreenHeader(
                 .windowInsetsPadding(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 ).padding(horizontal = 12.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
