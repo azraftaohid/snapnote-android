@@ -29,6 +29,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
 private val SegmentPillShape = RoundedCornerShape(50)
@@ -96,6 +97,7 @@ data class StudioSegment<T>(
  * `StudioCyan`/`OnStudioCyan` for Sketch-mode controls.
  *
  * @param fillWidth stretch segments equally across the available width; otherwise wrap content.
+ * @param segmentHorizontalPadding inner side padding of each labelled segment (icon-only segments keep 12.dp).
  */
 @Composable
 fun <T> StudioSegmentedControl(
@@ -109,6 +111,7 @@ fun <T> StudioSegmentedControl(
     activeContainerColor: Color = ShutterAmber,
     activeContentColor: Color = OnShutterAmber,
     inactiveContentColor: Color = TextSecondaryDark,
+    segmentHorizontalPadding: Dp = 14.dp,
 ) {
     Row(
         modifier =
@@ -130,6 +133,7 @@ fun <T> StudioSegmentedControl(
                 activeContainerColor = activeContainerColor,
                 activeContentColor = activeContentColor,
                 inactiveContentColor = inactiveContentColor,
+                horizontalPadding = segmentHorizontalPadding,
                 onClick = { onSelect(segment.value) },
                 modifier = if (fillWidth) Modifier.weight(1f) else Modifier,
             )
@@ -146,6 +150,7 @@ private fun <T> StudioSegmentItem(
     activeContainerColor: Color,
     activeContentColor: Color,
     inactiveContentColor: Color,
+    horizontalPadding: Dp,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -173,7 +178,7 @@ private fun <T> StudioSegmentItem(
                     },
                 ).selectable(selected = selected, enabled = enabled, role = role, onClick = onClick)
                 .then(if (segment.testTag != null) Modifier.testTag(segment.testTag) else Modifier)
-                .padding(horizontal = if (segment.iconOnly) 12.dp else 14.dp),
+                .padding(horizontal = if (segment.iconOnly) 12.dp else horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Row(

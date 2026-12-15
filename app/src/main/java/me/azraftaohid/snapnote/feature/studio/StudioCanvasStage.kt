@@ -32,6 +32,7 @@ import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -92,6 +93,9 @@ internal fun StudioCanvasStage(
     BoxWithConstraints(
         modifier =
             modifier
+                // While the IME is open the photo keeps its resting size and pans inside the (shrunk) stage, so
+                // the stage must act as a viewport: never draw over, or steal taps from, the top bar.
+                .clipToBounds()
                 .background(ObsidianBackground)
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .then(if (!uiState.isLoading) Modifier.testTag("captured_frame_canvas") else Modifier),

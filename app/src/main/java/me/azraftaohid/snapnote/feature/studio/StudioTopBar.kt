@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredSize
@@ -73,6 +74,8 @@ import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
  * Visible actions: Retake (left), Undo | Redo capsule (center), Share + Save + Overflow (right).
  * Save renders as a labelled amber pill from [SAVE_PILL_MIN_WIDTH] up and collapses to a 40dp
  * amber circle below it. Secondary actions (Clear All, Settings) live inside the overflow menu.
+ * Horizontally it clears a side (landscape 3-button) navigation bar, so Retake and Overflow never sit
+ * beneath it; in portrait that inset is 0, so [SAVE_PILL_MIN_WIDTH] still sees the full screen width.
  */
 @Composable
 internal fun StudioTopBar(
@@ -97,6 +100,7 @@ internal fun StudioTopBar(
                 .windowInsetsPadding(
                     WindowInsets.statusBars
                         .union(WindowInsets.displayCutout)
+                        .union(WindowInsets.navigationBars)
                         .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                 ).padding(vertical = 4.dp),
     ) {
@@ -380,7 +384,7 @@ private fun StudioOverflowMenu(
 internal fun saveCtaFill(enabled: Boolean): Color = if (enabled) ShutterAmber else ShutterAmber.copy(alpha = 0.6f)
 
 /**
- * Minimum bar width (status-bar/cutout insets excluded, before the Row's 4dp side padding) at which Save
+ * Minimum bar width (status-bar/cutout/side nav-bar insets excluded, before the Row's 4dp side padding) at which Save
  * shows its "Save" label; below it Save is a compact amber circle. The full row needs ~336dp at 1.0x and
  * ~346dp at 1.3x font scale, which fits inside the 352dp left after padding on a 360dp phone.
  */

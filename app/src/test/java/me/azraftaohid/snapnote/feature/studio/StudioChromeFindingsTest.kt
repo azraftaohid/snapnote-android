@@ -224,6 +224,39 @@ class StudioChromeFindingsTest {
         composeTestRule.onNodeWithTag("mode_tab_sketch").assertIsNotEnabled()
     }
 
+    // Device finding: in the 248dp landscape side dock at 1.3x font scale, 14dp segment padding clipped "Sketch" to
+    // "Sket…". The mode tabs use 8dp so both labels fit on one unclipped line.
+    @Test
+    @Config(qualifiers = "w640dp-h360dp-land")
+    fun sideDockModeTabs_at1_3xFontScale_doNotEllipsizeLabels() {
+        listOf(ActiveAnnotationTool.TEXT, ActiveAnnotationTool.SKETCH).forEach { tool ->
+            setThemedContent(fontScale = 1.3f) {
+                StudioSideToolDock(
+                    uiState = dockState(tool),
+                    fontProvider = fontProvider,
+                    onSelectTool = {},
+                    onAddNewText = {},
+                    onSelectTextColor = {},
+                    onSelectTextBgStyle = {},
+                    onSelectTextFont = {},
+                    onSelectBrushType = {},
+                    onSelectBrushColor = {},
+                )
+            }
+            listOf("Text", "Sketch").forEach { label ->
+                val node = composeTestRule.onNodeWithText(label, useUnmergedTree = true)
+                val layout = node.textLayout()
+                assertEquals("[$tool] \"$label\" wrapped", 1, layout.lineCount)
+                assertTrue("[$tool] \"$label\" ellipsized", !layout.isLineEllipsized(0))
+                val lineWidth = layout.multiParagraph.getLineWidth(0)
+                assertTrue(
+                    "[$tool] \"$label\" clipped: line $lineWidth > box ${layout.size.width}",
+                    lineWidth <= layout.size.width + 0.5f,
+                )
+            }
+        }
+    }
+
     // B9: color swatches are disabled while saving, in both Text and Sketch docks.
     @Test
     fun colorSwatches_areDisabledWhileSaving() {

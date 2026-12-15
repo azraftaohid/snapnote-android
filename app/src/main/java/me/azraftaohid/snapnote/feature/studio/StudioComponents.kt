@@ -396,8 +396,12 @@ private fun StudioModeTabs(
         role = Role.Tab,
         activeContainerColor = if (sketchActive) StudioCyan else ShutterAmber,
         activeContentColor = if (sketchActive) OnStudioCyan else OnShutterAmber,
+        // 14.dp leaves "Sketch" only ~55dp in the 248dp side dock and ellipsizes it at 1.3x font scale.
+        segmentHorizontalPadding = ModeTabSegmentHorizontalPadding,
     )
 }
+
+private val ModeTabSegmentHorizontalPadding = 8.dp
 
 /** Strokes only the top edge (following the rounded top corners) of a top-rounded surface. */
 private fun Modifier.topHairline(

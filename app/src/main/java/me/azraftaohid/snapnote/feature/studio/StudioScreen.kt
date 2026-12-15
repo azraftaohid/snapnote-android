@@ -15,7 +15,9 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -334,7 +336,13 @@ fun StudioScreen(
                             Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
-                                .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
+                                .windowInsetsPadding(
+                                    // Reverse landscape puts a 3-button nav bar on the start side; the side dock
+                                    // only clears End, so the stage must clear Start (as CameraLandscapeLayout does).
+                                    WindowInsets.navigationBars
+                                        .only(WindowInsetsSides.Start)
+                                        .union(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
+                                ),
                     )
 
                     StudioSideToolDock(
