@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.SemanticsMatcher
@@ -30,6 +31,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import dagger.hilt.android.testing.HiltTestApplication
 import me.azraftaohid.snapnote.MainActivity
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -163,6 +165,30 @@ class StudioSegmentedControlTest {
         composeTestRule.waitForIdle()
 
         assertEquals(emptyList<Mode>(), selections)
+        composeTestRule.onNodeWithTag("seg_text").assertIsNotEnabled().assertIsSelected()
+        composeTestRule.onNodeWithTag("seg_sketch").assertIsNotSelected()
+    }
+
+    @Test
+    fun disabledSelectedSegment_dropsFullStrengthAccentFill() {
+        listOf(ShutterAmber, StudioCyan).forEach { accent ->
+            val disabledFill = segmentContainerColor(selected = true, enabled = false, activeContainerColor = accent)
+            assertNotEquals(accent, disabledFill)
+            assertTrue("Disabled fill should be muted, alpha=${disabledFill.alpha}", disabledFill.alpha < 0.5f)
+            assertEquals(accent, segmentContainerColor(selected = true, enabled = true, activeContainerColor = accent))
+        }
+        assertEquals(Color.Transparent, segmentContainerColor(selected = false, enabled = false, activeContainerColor = ShutterAmber))
+    }
+
+    @Test
+    fun disabledSegments_dimContentTo38Percent() {
+        val selectedInk = segmentContentColor(true, false, OnShutterAmber, TextSecondaryDark)
+        val unselectedInk = segmentContentColor(false, false, OnShutterAmber, TextSecondaryDark)
+        assertEquals(0.38f, selectedInk.alpha, 0.01f)
+        assertEquals(0.38f, unselectedInk.alpha, 0.01f)
+        assertEquals(TextSecondaryDark.copy(alpha = 1f), unselectedInk.copy(alpha = 1f))
+        assertEquals(OnShutterAmber, segmentContentColor(true, true, OnShutterAmber, TextSecondaryDark))
+        assertEquals(TextSecondaryDark, segmentContentColor(false, true, OnShutterAmber, TextSecondaryDark))
     }
 
     @Test

@@ -32,6 +32,39 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
 private val SegmentPillShape = RoundedCornerShape(50)
+private const val DISABLED_CONTENT_ALPHA = 0.38f
+private const val DISABLED_CONTAINER_ALPHA = 0.12f
+
+/**
+ * Fill for one segment. A disabled selected segment drops its accent for a muted neutral fill
+ * (`TextPrimaryDark` @ 12%) so it reads as inactive rather than as a full-strength amber/cyan pill.
+ */
+internal fun segmentContainerColor(
+    selected: Boolean,
+    enabled: Boolean,
+    activeContainerColor: Color,
+): Color =
+    when {
+        !selected -> Color.Transparent
+        enabled -> activeContainerColor
+        else -> TextPrimaryDark.copy(alpha = DISABLED_CONTAINER_ALPHA)
+    }
+
+/**
+ * Ink for one segment. Disabled segments use 38% ink; the selected one switches to light ink
+ * because its accent-specific dark ink would vanish on the muted neutral fill.
+ */
+internal fun segmentContentColor(
+    selected: Boolean,
+    enabled: Boolean,
+    activeContentColor: Color,
+    inactiveContentColor: Color,
+): Color =
+    when {
+        enabled -> if (selected) activeContentColor else inactiveContentColor
+        selected -> TextPrimaryDark.copy(alpha = DISABLED_CONTENT_ALPHA)
+        else -> inactiveContentColor.copy(alpha = DISABLED_CONTENT_ALPHA)
+    }
 
 /**
  * One option of a [StudioSegmentedControl].
@@ -117,12 +150,11 @@ private fun <T> StudioSegmentItem(
     modifier: Modifier = Modifier,
 ) {
     val containerColor by animateColorAsState(
-        targetValue = if (selected) activeContainerColor else Color.Transparent,
+        targetValue = segmentContainerColor(selected, enabled, activeContainerColor),
         label = "segmentContainer",
     )
-    val targetContent = if (selected) activeContentColor else inactiveContentColor
     val contentColor by animateColorAsState(
-        targetValue = if (enabled) targetContent else targetContent.copy(alpha = 0.38f),
+        targetValue = segmentContentColor(selected, enabled, activeContentColor, inactiveContentColor),
         label = "segmentContent",
     )
 

@@ -35,7 +35,7 @@ description: "Load when editing AndroidManifest.xml, res/xml backup/data-extract
 - `./gradlew lintRelease assembleRelease` must pass for any change to deps, manifest, DI, Room, NavKeys, or reflection.
 
 ## Edge-to-Edge & Insets
-- Set a dark window background (`#0D0F14`) in `themes.xml` so system Light Mode never flashes white on cold start
+- Set a dark window background (`#0B0C0E`) in `themes.xml` so system Light Mode never flashes white on cold start
   before Compose draws.
 - `enableEdgeToEdge(statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT), navigationBarStyle =
   SystemBarStyle.dark(Color.TRANSPARENT))`. The UI is always dark; never `SystemBarStyle.auto`.
