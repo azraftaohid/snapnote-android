@@ -6,8 +6,6 @@ This document specifies exact layout geometry, state deltas, landscape adaptatio
 
 ## Screen 1: Camera (`feature.camera`)
 
-**Reference Mockup**: [mockups/mockup_camera.jpg](mockups/mockup_camera.jpg)
-
 ### 1.1 ViewModel & UiState Delta
 - `CameraUiState` (`CameraUiState.kt`):
   - Add `val latestSnapRenderFile: File? = null` (resolved via `snapFileStore.snapFile(snaps.first().renderFile)` inside `CameraViewModel` when collecting `snapRepository.snaps` — remember `snaps` is ordered `createdAtMillis DESC`).
@@ -61,8 +59,6 @@ This document specifies exact layout geometry, state deltas, landscape adaptatio
 ---
 
 ## Screen 2: Studio Annotation Editor (`feature.studio`)
-
-**Reference Mockup**: [mockups/mockup_studio.jpg](mockups/mockup_studio.jpg)
 
 ### 2.1 Top Action Bar (`StudioTopBar.kt`)
 - Clean single row inside `statusBars.union(displayCutout).only(Top + Horizontal)`:
@@ -124,8 +120,6 @@ Surface: `ObsidianSurface` (`#14161A`), `RoundedCornerShape(topStart = 24.dp, to
 
 ## Screen 3: Recent Captures Gallery (`feature.captures`)
 
-**Reference Mockup**: [mockups/mockup_captures.jpg](mockups/mockup_captures.jpg)
-
 ### 3.1 ViewModel & UiState Delta (`CapturesUiState.kt`, `CapturesViewModel.kt`)
 - Add enums in `feature.captures`:
   ```kotlin
@@ -181,8 +175,6 @@ Surface: `ObsidianSurface` (`#14161A`), `RoundedCornerShape(topStart = 24.dp, to
 ---
 
 ## Screen 4: Settings (`feature.settings`)
-
-**Reference Mockup**: [mockups/mockup_settings.jpg](mockups/mockup_settings.jpg)
 
 ### 4.1 Visual Restructuring (`SettingsScreen.kt`, `SettingsSections.kt`, `SettingsComponents.kt`, `BackupSection.kt`)
 Replace nested `ObsidianElevated`-inside-`ObsidianSurface` cards with flat **`StudioSectionGroup`** containers (`#14161A`, `RoundedCornerShape(20.dp)`, `1.dp` `HairlineBorder`) separated by `1.dp` `HairlineDivider`s inside each group and uppercase monospace eyebrows (`labelSmall`, `TextMutedDark`) above each group.
