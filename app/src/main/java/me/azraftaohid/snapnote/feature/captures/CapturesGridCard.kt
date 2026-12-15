@@ -5,7 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
@@ -22,7 +22,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -32,7 +31,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isFinite
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
 import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
@@ -42,12 +43,29 @@ import me.azraftaohid.snapnote.core.designsystem.SurfaceScrim
 import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.designsystem.TextSecondaryDark
 
-/** Upper bound for the grid thumbnail decode; cells are ~156–240.dp wide on phones and tablets. */
-private val GridThumbDecodeSize = 320.dp
+/**
+ * Safety ceiling for the grid thumbnail decode. The decode is sized to the measured photo tile
+ * (see [gridThumbDecodeSize]); this cap only applies if a tile ever reports unbounded or oversized constraints.
+ */
+private val GridThumbMaxDecodeSize = 320.dp
+
+/** Longest edge of the measured photo tile, bounded by [GridThumbMaxDecodeSize]. */
+internal fun gridThumbDecodeSize(
+    tileWidth: Dp,
+    tileHeight: Dp,
+): Dp {
+    val longestEdge =
+        maxOf(
+            if (tileWidth.isFinite) tileWidth else GridThumbMaxDecodeSize,
+            if (tileHeight.isFinite) tileHeight else GridThumbMaxDecodeSize,
+        )
+    return longestEdge.coerceIn(1.dp, GridThumbMaxDecodeSize)
+}
 
 /**
  * Visual-first photo card for [CapturesViewMode.GRID]. The footer stacks caption, timestamp,
  * annotation summary and a dedicated 48.dp action row so nothing clips at a 156.dp cell width.
+ * The summary line is always reserved so cards in the same grid row share one height.
  */
 @Composable
 internal fun CaptureGridCard(
@@ -59,7 +77,6 @@ internal fun CaptureGridCard(
     modifier: Modifier = Modifier,
 ) {
     val density = LocalDensity.current
-    val gridThumbPx = remember(density) { with(density) { GridThumbDecodeSize.roundToPx() } }
     val annotationSummary = annotationSummaryText(item)
     val cardShape = RoundedCornerShape(18.dp)
     val photoShape = RoundedCornerShape(14.dp)
@@ -78,13 +95,14 @@ internal fun CaptureGridCard(
                     onClick = onOpenInEditor,
                 ).testTag("saved_snap_card_${item.id}"),
     ) {
-        Box(
+        BoxWithConstraints(
             modifier =
                 Modifier
                     .padding(start = 6.dp, top = 6.dp, end = 6.dp)
                     .fillMaxWidth()
                     .aspectRatio(4f / 4.4f),
         ) {
+            val gridThumbPx = with(density) { gridThumbDecodeSize(maxWidth, maxHeight).roundToPx() }
             CaptureThumbnail(
                 item = item,
                 decodeSizePx = gridThumbPx,
@@ -131,15 +149,15 @@ internal fun CaptureGridCard(
                 overflow = TextOverflow.Ellipsis,
                 color = TextSecondaryDark,
             )
-            if (annotationSummary.isNotEmpty()) {
-                Text(
-                    text = annotationSummary,
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = ShutterAmber.copy(alpha = 0.85f),
-                )
-            }
+            // Always reserve the 1-line summary slot (empty for plain photos) so row heights match.
+            Text(
+                text = annotationSummary,
+                style = MaterialTheme.typography.labelSmall,
+                minLines = 1,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                color = ShutterAmber.copy(alpha = 0.85f),
+            )
         }
 
         CaptureCardActions(

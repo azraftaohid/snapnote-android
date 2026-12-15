@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
@@ -67,13 +68,19 @@ private val FilterPills =
         FilterPillSpec(CapturesFilter.SKETCH, R.string.captures_filter_sketch, "captures_filter_sketch", StudioCyan, OnStudioCyan),
     )
 
-/** Single-select `All` / `Text` / `Sketch` pill row; each pill is a 48.dp radio touch target. */
+/**
+ * Single-select `All` / `Text` / `Sketch` pill row; each pill is a 48.dp radio touch target.
+ *
+ * [centeringPadding] is added to both sides so the pills start on the same leading edge as the
+ * [CapturesContentMaxWidth]-capped header, grid, and list on wide screens (see [capturesCenteringPadding]).
+ */
 @Composable
 internal fun CapturesFilterBar(
     selectedFilter: CapturesFilter,
     onSelectFilter: (CapturesFilter) -> Unit,
     horizontalInsets: PaddingValues,
     modifier: Modifier = Modifier,
+    centeringPadding: Dp = 0.dp,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     Row(
@@ -82,8 +89,8 @@ internal fun CapturesFilterBar(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .padding(
-                    start = horizontalInsets.calculateLeftPadding(layoutDirection) + 16.dp,
-                    end = horizontalInsets.calculateRightPadding(layoutDirection) + 16.dp,
+                    start = horizontalInsets.calculateLeftPadding(layoutDirection) + CapturesContentGutter + centeringPadding,
+                    end = horizontalInsets.calculateRightPadding(layoutDirection) + CapturesContentGutter + centeringPadding,
                     top = 2.dp,
                     bottom = 2.dp,
                 ).selectableGroup(),
@@ -112,6 +119,7 @@ private fun CapturesFilterPill(
             Modifier
                 .heightIn(min = 48.dp)
                 .widthIn(min = 48.dp)
+                .clip(pillShape)
                 .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
                 .testTag(spec.testTag),
         contentAlignment = Alignment.Center,

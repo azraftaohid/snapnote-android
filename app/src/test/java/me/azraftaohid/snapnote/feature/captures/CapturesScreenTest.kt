@@ -274,6 +274,22 @@ class CapturesScreenTest {
         }
     }
 
+    // A9: annotated and plain snaps sit in the same 2-column row; the summary slot is always reserved.
+    @Test
+    fun gridCards_annotatedAndPlainSnapsInSameRow_haveEqualHeight() {
+        val annotated = seedSnap(caption = "Annotated Card", textCount = 1, strokeCount = 1)
+        val plain = seedSnap(caption = "Plain Card", textCount = 0, strokeCount = 0)
+        openCapturesFromCamera()
+        waitForSnapCard(annotated.id)
+        waitForSnapCard(plain.id)
+        composeTestRule.onNodeWithText("1 text • 1 sketch").assertIsDisplayed()
+
+        val annotatedBounds = composeTestRule.onNodeWithTag("saved_snap_card_${annotated.id}").fetchSemanticsNode().boundsInRoot
+        val plainBounds = composeTestRule.onNodeWithTag("saved_snap_card_${plain.id}").fetchSemanticsNode().boundsInRoot
+        assertEquals("Cards should share one grid row", annotatedBounds.top, plainBounds.top, 0.5f)
+        assertEquals("Annotated and plain grid cards must be equally tall", annotatedBounds.height, plainBounds.height, 0.5f)
+    }
+
     @Test
     fun captures_survivesRecreate_preservingList() {
         val snap = seedSnap(caption = "Recreate Card")

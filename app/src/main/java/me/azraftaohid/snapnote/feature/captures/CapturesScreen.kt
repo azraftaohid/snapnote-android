@@ -3,6 +3,7 @@ package me.azraftaohid.snapnote.feature.captures
 import android.content.ActivityNotFoundException
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -42,27 +43,53 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.SemanticsPropertyKey
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.hilt.lifecycle.viewmodel.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.ObsidianBackground
-import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.ObsidianElevated
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.StudioCircleIconButton
 import me.azraftaohid.snapnote.core.designsystem.StudioScreenHeader
+import me.azraftaohid.snapnote.core.designsystem.TextPrimaryDark
 import me.azraftaohid.snapnote.core.media.ShareIntentFactory
 import java.io.File
 
 object CapturesSemantics {
     val LoadedRenderFileKey = SemanticsPropertyKey<String>("LoadedRenderFile")
+}
+
+/** Max content width shared with [StudioScreenHeader] so header, filter bar, grid, and list line up on wide screens. */
+internal val CapturesContentMaxWidth = 640.dp
+
+/** Horizontal gutter between the (inset-adjusted) screen edge and Captures content. */
+internal val CapturesContentGutter = 16.dp
+
+/**
+ * Extra per-side padding that centers a [CapturesContentMaxWidth] column inside [containerWidth] after
+ * the horizontal [insets] and [CapturesContentGutter]. Zero on phones; matches [CapturesList]'s
+ * `widthIn(max)` + centering, so padding-based grid/filter content shares its leading and trailing edges.
+ */
+internal fun capturesCenteringPadding(
+    containerWidth: Dp,
+    insets: PaddingValues,
+    layoutDirection: LayoutDirection,
+): Dp {
+    val available =
+        containerWidth -
+            insets.calculateLeftPadding(layoutDirection) -
+            insets.calculateRightPadding(layoutDirection) -
+            CapturesContentGutter * 2
+    return ((available - CapturesContentMaxWidth) / 2).coerceAtLeast(0.dp)
 }
 
 @Composable
@@ -243,8 +270,8 @@ fun CapturesScreen(
                 SnackbarHost(hostState = errorSnackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = ObsidianSurface,
-                        contentColor = Color.White,
+                        containerColor = ObsidianElevated,
+                        contentColor = TextPrimaryDark,
                         actionColor = ShutterAmber,
                         shape = RoundedCornerShape(14.dp),
                     )
@@ -252,8 +279,8 @@ fun CapturesScreen(
                 SnackbarHost(hostState = undoSnackbarHostState) { data ->
                     Snackbar(
                         snackbarData = data,
-                        containerColor = ObsidianSurface,
-                        contentColor = Color.White,
+                        containerColor = ObsidianElevated,
+                        contentColor = TextPrimaryDark,
                         actionColor = ShutterAmber,
                         shape = RoundedCornerShape(14.dp),
                     )
@@ -286,45 +313,50 @@ fun CapturesScreen(
             }
 
             else -> {
-                Column(
+                BoxWithConstraints(
                     modifier =
                         Modifier
                             .fillMaxSize()
                             .padding(top = innerPadding.calculateTopPadding()),
                 ) {
-                    CapturesFilterBar(
-                        selectedFilter = uiState.selectedFilter,
-                        onSelectFilter = onSelectFilter,
-                        horizontalInsets = navAndHorizontalCutout,
-                    )
-                    when {
-                        visibleSnaps.isEmpty() ->
-                            CapturesFilterEmptyState(
-                                navAndHorizontalCutout = navAndHorizontalCutout,
-                                onShowAll = { onSelectFilter(CapturesFilter.ALL) },
-                            )
+                    val centeringPadding = capturesCenteringPadding(maxWidth, navAndHorizontalCutout, layoutDirection)
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        CapturesFilterBar(
+                            selectedFilter = uiState.selectedFilter,
+                            onSelectFilter = onSelectFilter,
+                            horizontalInsets = navAndHorizontalCutout,
+                            centeringPadding = centeringPadding,
+                        )
+                        when {
+                            visibleSnaps.isEmpty() ->
+                                CapturesFilterEmptyState(
+                                    navAndHorizontalCutout = navAndHorizontalCutout,
+                                    onShowAll = { onSelectFilter(CapturesFilter.ALL) },
+                                )
 
-                        uiState.viewMode == CapturesViewMode.GRID ->
-                            CapturesGrid(
-                                snaps = visibleSnaps,
-                                openingSnapId = uiState.openingSnapId,
-                                gridState = gridState,
-                                navAndHorizontalCutout = navAndHorizontalCutout,
-                                onOpenInEditor = onOpenInEditor,
-                                onShareSnap = onShareSnap,
-                                onRequestDeleteSnap = onRequestDeleteSnap,
-                            )
+                            uiState.viewMode == CapturesViewMode.GRID ->
+                                CapturesGrid(
+                                    snaps = visibleSnaps,
+                                    openingSnapId = uiState.openingSnapId,
+                                    gridState = gridState,
+                                    navAndHorizontalCutout = navAndHorizontalCutout,
+                                    centeringPadding = centeringPadding,
+                                    onOpenInEditor = onOpenInEditor,
+                                    onShareSnap = onShareSnap,
+                                    onRequestDeleteSnap = onRequestDeleteSnap,
+                                )
 
-                        else ->
-                            CapturesList(
-                                snaps = visibleSnaps,
-                                openingSnapId = uiState.openingSnapId,
-                                listState = listState,
-                                navAndHorizontalCutout = navAndHorizontalCutout,
-                                onOpenInEditor = onOpenInEditor,
-                                onShareSnap = onShareSnap,
-                                onRequestDeleteSnap = onRequestDeleteSnap,
-                            )
+                            else ->
+                                CapturesList(
+                                    snaps = visibleSnaps,
+                                    openingSnapId = uiState.openingSnapId,
+                                    listState = listState,
+                                    navAndHorizontalCutout = navAndHorizontalCutout,
+                                    onOpenInEditor = onOpenInEditor,
+                                    onShareSnap = onShareSnap,
+                                    onRequestDeleteSnap = onRequestDeleteSnap,
+                                )
+                        }
                     }
                 }
             }
@@ -338,11 +370,13 @@ private fun CapturesGrid(
     openingSnapId: String?,
     gridState: LazyGridState,
     navAndHorizontalCutout: PaddingValues,
+    centeringPadding: Dp,
     onOpenInEditor: (String) -> Unit,
     onShareSnap: (String) -> Unit,
     onRequestDeleteSnap: (String) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
+    // Full-width grid (so scrolling works edge to edge) whose cells are capped/centered via contentPadding.
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minSize = 156.dp),
         state = gridState,
@@ -354,8 +388,8 @@ private fun CapturesGrid(
         verticalArrangement = Arrangement.spacedBy(12.dp),
         contentPadding =
             PaddingValues(
-                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 16.dp,
-                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 16.dp,
+                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + CapturesContentGutter + centeringPadding,
+                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + CapturesContentGutter + centeringPadding,
                 top = 6.dp,
                 bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
             ),
@@ -393,8 +427,8 @@ private fun CapturesList(
         verticalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding =
             PaddingValues(
-                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + 16.dp,
-                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + 16.dp,
+                start = navAndHorizontalCutout.calculateLeftPadding(layoutDirection) + CapturesContentGutter,
+                end = navAndHorizontalCutout.calculateRightPadding(layoutDirection) + CapturesContentGutter,
                 top = 6.dp,
                 bottom = navAndHorizontalCutout.calculateBottomPadding() + 24.dp,
             ),
@@ -408,7 +442,7 @@ private fun CapturesList(
                 onDelete = { onRequestDeleteSnap(item.id) },
                 modifier =
                     Modifier
-                        .widthIn(max = 640.dp)
+                        .widthIn(max = CapturesContentMaxWidth)
                         .fillMaxWidth(),
             )
         }
