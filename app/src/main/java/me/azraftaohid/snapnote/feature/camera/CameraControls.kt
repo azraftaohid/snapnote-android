@@ -153,20 +153,21 @@ internal fun ShutterReleaseButton(
             modifier
                 .size(ShutterOuterDiameter)
                 .clip(CircleShape)
-                .border(
-                    width = 2.5.dp,
-                    color = if (isDimmed) TextPrimaryDark.copy(alpha = 0.45f) else TextPrimaryDark,
-                    shape = CircleShape,
-                ).padding(2.5.dp + 4.dp)
-                .clip(CircleShape)
-                .background(if (isDimmed) coreColor.copy(alpha = 0.5f) else coreColor)
+                // Click handling precedes the inner padding so the whole visible 80dp ring is tappable.
                 .semantics {
                     contentDescription = captureCd
                     if (isCapturing) {
                         stateDescription = capturingState
                     }
                 }.clickable(enabled = enabled && !isCapturing, role = Role.Button, onClick = onClick)
-                .testTag("capture_shutter_button"),
+                .testTag("capture_shutter_button")
+                .border(
+                    width = 2.5.dp,
+                    color = if (isDimmed) TextPrimaryDark.copy(alpha = 0.45f) else TextPrimaryDark,
+                    shape = CircleShape,
+                ).padding(2.5.dp + 4.dp)
+                .clip(CircleShape)
+                .background(if (isDimmed) coreColor.copy(alpha = 0.5f) else coreColor),
         contentAlignment = Alignment.Center,
     ) {
         if (isCapturing) {

@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +24,10 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cameraswitch
 import androidx.compose.material3.MaterialTheme
@@ -34,12 +37,18 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -94,6 +103,9 @@ internal fun BoxScope.CameraPortraitLayout(
             containerWidthPx = containerWidthPx,
             containerHeightPx = containerHeightPx,
         )
+
+    // Measured height of the bottom controls deck (including the nav-bar inset) so the status card can clear it.
+    var bottomControlsHeightPx by remember { mutableIntStateOf(0) }
 
     // 1. Framed WYSIWYG Viewfinder Viewport
     ViewfinderFrame(
@@ -181,6 +193,7 @@ internal fun BoxScope.CameraPortraitLayout(
                 modifier =
                     Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { bottomControlsHeightPx = it.height }
                         .navigationBarsPadding()
                         .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
                         .padding(start = 20.dp, end = 20.dp, bottom = 16.dp)
@@ -239,6 +252,12 @@ internal fun BoxScope.CameraPortraitLayout(
 
     // 4. Permission or Bind Error overlay positioned clear of top HUD & bottom shutter deck
     if (!uiState.hasCameraPermission || uiState.bindState is CameraBindState.Error) {
+        val density = LocalDensity.current
+        // Static fallback (plus nav-bar inset) until the deck is measured; the measured height already includes it.
+        val fallbackClearance =
+            WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() +
+                if (settings.showWorkflowHints) StatusCardClearanceWithHints else StatusCardClearance
+        val measuredClearance = with(density) { bottomControlsHeightPx.toDp() } + StatusCardControlsGap
         Box(
             modifier =
                 Modifier
@@ -246,20 +265,33 @@ internal fun BoxScope.CameraPortraitLayout(
                     .windowInsetsPadding(
                         WindowInsets.statusBars
                             .union(WindowInsets.navigationBars)
-                            .union(WindowInsets.displayCutout),
-                    ).padding(top = 72.dp, bottom = 184.dp),
+                            .union(WindowInsets.displayCutout)
+                            .only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                    ).padding(top = 72.dp, bottom = maxOf(measuredClearance, fallbackClearance)),
             contentAlignment = Alignment.Center,
         ) {
-            CameraStatusOverlayCard(
-                uiState = uiState,
-                compact = false,
-                onRequestPermission = onRequestPermission,
-                onOpenAppSettings = onOpenAppSettings,
-                onRetryBind = onRetryBind,
-            )
+            Column(
+                modifier =
+                    Modifier
+                        .verticalScroll(rememberScrollState())
+                        .testTag("camera_status_overlay_scroll"),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                CameraStatusOverlayCard(
+                    uiState = uiState,
+                    compact = false,
+                    onRequestPermission = onRequestPermission,
+                    onOpenAppSettings = onOpenAppSettings,
+                    onRetryBind = onRetryBind,
+                )
+            }
         }
     }
 }
+
+private val StatusCardClearance = 184.dp
+private val StatusCardClearanceWithHints = 204.dp
+private val StatusCardControlsGap = 12.dp
 
 @Composable
 internal fun FlipLensButton(

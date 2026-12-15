@@ -48,6 +48,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import me.azraftaohid.snapnote.R
 import me.azraftaohid.snapnote.core.designsystem.HairlineBorder
+import me.azraftaohid.snapnote.core.designsystem.ObsidianSurface
+import me.azraftaohid.snapnote.core.designsystem.OnShutterAmber
+import me.azraftaohid.snapnote.core.designsystem.OnStudioCyan
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmber
 import me.azraftaohid.snapnote.core.designsystem.ShutterAmberContainer
 import me.azraftaohid.snapnote.core.designsystem.StudioCyan
@@ -65,7 +68,7 @@ internal val HudVisualCircle = 40.dp
 internal fun HudAspectRatioButton(
     label: String,
     contentDescription: String,
-    highlightBorder: Boolean,
+    highlightLabel: Boolean,
     testTag: String,
     contentRotationDegrees: Float = 0f,
     onClick: () -> Unit,
@@ -93,7 +96,7 @@ internal fun HudAspectRatioButton(
                 style = MaterialTheme.typography.labelMedium,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                color = if (highlightBorder) ShutterAmber else TextPrimaryDark,
+                color = if (highlightLabel) ShutterAmber else TextPrimaryDark,
                 maxLines = 1,
                 softWrap = false,
                 modifier =
@@ -177,7 +180,7 @@ internal fun CameraPermissionCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xE61A1E29),
+        color = ObsidianSurface,
         border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.55f)),
         modifier =
             modifier
@@ -228,7 +231,7 @@ internal fun CameraPermissionCard(
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = StudioCyan,
-                        contentColor = Color(0xFF001F2E),
+                        contentColor = OnStudioCyan,
                     ),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp),
                 modifier =
@@ -268,7 +271,7 @@ internal fun CameraBindErrorCard(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = Color(0xE61A1E29),
+        color = ObsidianSurface,
         border = BorderStroke(1.dp, ShutterAmber.copy(alpha = 0.6f)),
         modifier =
             modifier
@@ -309,7 +312,7 @@ internal fun CameraBindErrorCard(
                 colors =
                     ButtonDefaults.buttonColors(
                         containerColor = ShutterAmber,
-                        contentColor = Color(0xFF140B00),
+                        contentColor = OnShutterAmber,
                     ),
                 contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
                 modifier =

@@ -87,6 +87,15 @@ internal fun CameraTopHudBar(
     }
 }
 
+/**
+ * True when [degrees] is nearer a quarter turn (±90°) than upright or upside-down. The HUD rotation is animated and
+ * accumulates past ±180° (e.g. settles at 270° instead of -90°), so it is normalized rather than compared exactly.
+ */
+internal fun isNearQuarterTurn(degrees: Float): Boolean {
+    val normalized = ((degrees % 360f) + 360f) % 360f
+    return normalized in 45f..135f || normalized in 225f..315f
+}
+
 /** Below this viewport width the Import pill collapses to a 48dp frosted icon circle so the HUD never crowds. */
 internal val CompactImportBreakpoint = 360.dp
 
@@ -123,7 +132,9 @@ private fun CameraTopHudContent(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (compactImport) {
+            // Under a quarter turn the pill's icon would rotate while its horizontal label stays upright, so fall
+            // back to the icon-only circle, whose content rotates coherently as a unit.
+            if (compactImport || isNearQuarterTurn(hudContentRotation)) {
                 HudCircleIconButton(
                     icon = Icons.Default.PhotoLibrary,
                     contentDescription = stringResource(R.string.import_from_gallery),
@@ -153,7 +164,7 @@ private fun CameraTopHudContent(
                 HudAspectRatioButton(
                     label = stringResource(selectedRatio.hudLabelRes()),
                     contentDescription = aspectCd,
-                    highlightBorder = selectedRatio != CameraAspectRatio.RATIO_4_3,
+                    highlightLabel = selectedRatio != CameraAspectRatio.RATIO_4_3,
                     testTag = "toggle_aspect_ratio_button",
                     contentRotationDegrees = hudContentRotation,
                     onClick = onCycleAspectRatio,

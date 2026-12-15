@@ -5,6 +5,11 @@ import android.app.Application
 import android.os.Looper
 import android.view.Surface
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -12,16 +17,21 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -591,7 +601,239 @@ class CameraScreenTest {
             .assertIsDisplayed()
             .assertContentDescriptionEquals("Recent Captures")
             .assertTouchSizeAtLeast(48.dp)
-        composeTestRule.onNodeWithText("12").assertIsDisplayed()
+        // The count badge stays visible; its value is announced through the button (see B8 test below).
+        composeTestRule.onNodeWithTag("recent_snaps_count_badge", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "12 saved photos"))
+    }
+
+    @Test
+    fun recentSnapsButton_mergesCountBadgeIntoSingleAccessibleControl() {
+        var opened = 0
+        setCameraScreen(
+            uiState =
+                CameraUiState(
+                    permissionStatus = CameraPermissionStatus.GRANTED,
+                    bindState = CameraBindState.Bound,
+                    savedSnapCount = 12,
+                ),
+            onOpenRecentCaptures = { opened++ },
+        )
+
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assertContentDescriptionEquals("Recent Captures")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "12 saved photos"))
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assertHasClickAction()
+        // No separate, unlabelled "12" item for TalkBack to land on (the merged tree is what accessibility reads).
+        composeTestRule.onAllNodesWithText("12").assertCountEquals(0)
+        composeTestRule.onNodeWithTag("recent_snaps_count_badge", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("open_recent_snaps_button").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, opened)
+    }
+
+    @Test
+    fun recentSnapsButton_withoutSnaps_hasNoCountState() {
+        setCameraScreen(
+            uiState =
+                CameraUiState(
+                    permissionStatus = CameraPermissionStatus.GRANTED,
+                    bindState = CameraBindState.Bound,
+                    savedSnapCount = 0,
+                ),
+        )
+
+        composeTestRule
+            .onNodeWithTag("open_recent_snaps_button")
+            .assertContentDescriptionEquals("Recent Captures")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.StateDescription))
+        composeTestRule.onAllNodesWithTag("recent_snaps_count_badge", useUnmergedTree = true).assertCountEquals(0)
+    }
+
+    @Test
+    fun compactPostCaptureModeButton_announcesOnlyCombinedDescription() {
+        var cycles = 0
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                SnapNoteTheme {
+                    CompactPostCaptureModeButton(
+                        selected = PostCaptureBehavior.INSTANT_TEXT,
+                        onCycle = { cycles++ },
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule
+            .onNodeWithTag("post_capture_mode_pill")
+            .assertIsDisplayed()
+            .assertContentDescriptionEquals("After capture: Text")
+            .assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.Text))
+            .assertTouchSizeAtLeast(48.dp)
+        // The visible "Text" label must not surface as its own semantics node (duplicate TalkBack readout).
+        composeTestRule.onAllNodesWithText("Text", useUnmergedTree = true).assertCountEquals(0)
+
+        composeTestRule.onNodeWithTag("post_capture_mode_pill").performClick()
+        composeTestRule.waitForIdle()
+        assertEquals(1, cycles)
+    }
+
+    @Test
+    fun shutter_touchTargetCoversFullVisible80dpRing() {
+        var clicks = 0
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                SnapNoteTheme {
+                    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ShutterReleaseButton(
+                            postCaptureBehavior = PostCaptureBehavior.INSTANT_TEXT,
+                            isCapturing = false,
+                            enabled = true,
+                            onClick = { clicks++ },
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val node = composeTestRule.onNodeWithTag("capture_shutter_button").fetchSemanticsNode()
+        val touchBounds = node.touchBoundsInRoot
+        with(node.layoutInfo.density) {
+            assertEquals(ShutterOuterDiameter.value, touchBounds.width.toDp().value, 0.5f)
+            assertEquals(ShutterOuterDiameter.value, touchBounds.height.toDp().value, 0.5f)
+        }
+
+        // Taps on the outer white ring (2dp in from the edge, outside the 6.5dp inner padding) must capture.
+        composeTestRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            click(Offset(width / 2f, 2.dp.toPx()))
+        }
+        composeTestRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            click(Offset(2.dp.toPx(), height / 2f))
+        }
+        composeTestRule.onNodeWithTag("capture_shutter_button").performTouchInput {
+            click(Offset(width - 2.dp.toPx(), height / 2f))
+        }
+        composeTestRule.waitForIdle()
+        assertEquals(3, clicks)
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h640dp")
+    fun importPill_atWideViewport_fallsBackToIconCircleUnderQuarterTurn() {
+        val boundUiState =
+            CameraUiState(
+                permissionStatus = CameraPermissionStatus.GRANTED,
+                bindState = CameraBindState.Bound,
+                hasFlashUnit = true,
+            )
+
+        fun importWidthDp(): Dp {
+            val node =
+                composeTestRule
+                    .onNodeWithTag("import_photo_button")
+                    .assertIsDisplayed()
+                    .fetchSemanticsNode()
+            return with(node.layoutInfo.density) { node.boundsInRoot.width.toDp() }
+        }
+
+        // Upright: the labelled Import pill is used from 360dp up.
+        setCameraScreen(uiState = boundUiState, captureOrientation = CaptureOrientation(Surface.ROTATION_0))
+        val uprightWidth = importWidthDp()
+        assertTrue("Expected Import pill (> 48dp) at w360dp upright, was $uprightWidth", uprightWidth > 48.dp + 0.5.dp)
+
+        val quarterTurns =
+            listOf(
+                CaptureOrientation(Surface.ROTATION_90) to 90f,
+                CaptureOrientation(Surface.ROTATION_270) to -90f,
+            )
+        for ((orientation, expectedRotation) in quarterTurns) {
+            var imports = 0
+            setCameraScreen(
+                uiState = boundUiState,
+                captureOrientation = orientation,
+                onImportPhoto = { imports++ },
+            )
+
+            val width = importWidthDp()
+            assertTrue(
+                "Expected icon-only import (<= 48dp) under $expectedRotation° turn, was $width",
+                width <= 48.dp + 0.5.dp,
+            )
+            // The animated rotation may settle on an equivalent angle (e.g. 270° for -90°), so compare normalized.
+            val rotation =
+                composeTestRule
+                    .onNodeWithTag("import_photo_button")
+                    .fetchSemanticsNode()
+                    .config[HudContentRotationKey]
+            assertEquals(normalizeDegrees(expectedRotation), normalizeDegrees(rotation), 0.01f)
+            composeTestRule
+                .onNodeWithTag("import_photo_button")
+                .assertContentDescriptionEquals("Import Photo")
+                .assertTouchSizeAtLeast(48.dp)
+                .assertIsEnabled()
+                .performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(1, imports)
+
+            val importBounds = composeTestRule.onNodeWithTag("import_photo_button").fetchSemanticsNode().boundsInRoot
+            for (tag in listOf("toggle_aspect_ratio_button", "toggle_flash_button", "open_settings_button")) {
+                val other = composeTestRule.onNodeWithTag(tag).fetchSemanticsNode().boundsInRoot
+                assertTrue("import ($importBounds) overlaps $tag ($other)", importBounds.right <= other.left + 1f)
+            }
+        }
+    }
+
+    @Test
+    fun isNearQuarterTurn_classifiesAnimatedAndAccumulatedAngles() {
+        for (degrees in listOf(90f, -90f, 270f, -270f, 450f, 60f, 120f, -60f)) {
+            assertTrue("$degrees should be a quarter turn", isNearQuarterTurn(degrees))
+        }
+        for (degrees in listOf(0f, 360f, -360f, 180f, -180f, 30f, -30f, 170f)) {
+            assertTrue("$degrees should not be a quarter turn", !isNearQuarterTurn(degrees))
+        }
+    }
+
+    private fun normalizeDegrees(degrees: Float): Float = ((degrees % 360f) + 360f) % 360f
+
+    private fun setCameraScreen(
+        uiState: CameraUiState,
+        captureOrientation: CaptureOrientation = CaptureOrientation(),
+        onImportPhoto: () -> Unit = {},
+        onOpenRecentCaptures: () -> Unit = {},
+    ) {
+        composeTestRule.activityRule.scenario.onActivity { activity ->
+            activity.setContent {
+                SnapNoteTheme {
+                    CameraScreen(
+                        uiState = uiState,
+                        captureOrientation = captureOrientation,
+                        onPreviewViewAvailable = {},
+                        onRequestPermission = {},
+                        onOpenAppSettings = {},
+                        onRetryBind = {},
+                        onToggleLens = {},
+                        onCycleFlashMode = {},
+                        onCycleAspectRatio = {},
+                        onSelectZoom = {},
+                        onTapToFocus = { _, _ -> },
+                        onCapturePhoto = { _, _ -> },
+                        onImportPhoto = onImportPhoto,
+                        onOpenSettings = {},
+                        onSelectPostCaptureMode = {},
+                        onCyclePostCaptureMode = {},
+                        onOpenRecentCaptures = onOpenRecentCaptures,
+                        onSnackbarHandled = {},
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
     }
 
     private fun SemanticsNodeInteraction.assertTouchSizeAtLeast(minSize: Dp): SemanticsNodeInteraction {

@@ -31,6 +31,10 @@
     <string name="settings_aspect_ratio_label">Aspect Ratio</string>
     <string name="open_settings">Open Settings</string>
     <string name="open_gallery_drawer">Recent Captures</string>
+    <plurals name="recent_snaps_count_state">
+        <item quantity="one">%d saved photo</item>
+        <item quantity="other">%d saved photos</item>
+    </plurals>
     <string name="back_to_camera">Back to Camera</string>
     <string name="share_photo_cd">Share photo</string>
     <string name="delete_photo_cd">Delete photo</string>

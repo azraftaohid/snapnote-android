@@ -42,10 +42,14 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -165,6 +169,8 @@ internal fun CompactPostCaptureModeButton(
                 color = TextPrimaryDark,
                 maxLines = 1,
                 softWrap = false,
+                // The pill's contentDescription already announces the mode; avoid a duplicate readout.
+                modifier = Modifier.clearAndSetSemantics {},
             )
             Spacer(modifier = Modifier.height(4.dp))
             Box(
@@ -197,6 +203,12 @@ internal fun SnapsThumbnailButton(
     val platformContext = LocalPlatformContext.current
     var imageFailed by remember(latestRenderFile) { mutableStateOf(false) }
     val cd = stringResource(R.string.open_gallery_drawer)
+    val countState =
+        if (savedSnapCount > 0) {
+            pluralStringResource(R.plurals.recent_snaps_count_state, savedSnapCount, savedSnapCount)
+        } else {
+            null
+        }
     BadgedBox(
         modifier = modifier,
         badge = {
@@ -204,6 +216,8 @@ internal fun SnapsThumbnailButton(
                 Badge(
                     containerColor = ShutterAmber,
                     contentColor = OnShutterAmber,
+                    // The count is announced via the button's stateDescription, so TalkBack reads one control.
+                    modifier = Modifier.clearAndSetSemantics { testTag = "recent_snaps_count_badge" },
                 ) {
                     Text(text = "$savedSnapCount", fontWeight = FontWeight.Bold)
                 }
@@ -217,8 +231,10 @@ internal fun SnapsThumbnailButton(
                     .clip(shape)
                     .background(ObsidianSurfaceVariant)
                     .border(1.dp, HairlineBorder, shape)
-                    .semantics { contentDescription = cd }
-                    .clickable(role = Role.Button, onClick = onClick)
+                    .semantics {
+                        contentDescription = cd
+                        if (countState != null) stateDescription = countState
+                    }.clickable(role = Role.Button, onClick = onClick)
                     .testTag("open_recent_snaps_button"),
             contentAlignment = Alignment.Center,
         ) {
